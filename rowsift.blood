@@ -148,7 +148,7 @@ fn hash_range(data: [u8], s: u64, e: u64) -> u64 {
 fn hashset_new(expected: u64) -> Vec<u64> {
     let cap: u64 = 64u64
     let target = expected * 2u64 + 16u64
-    while cap < target && cap < 262144u64 {
+    while cap < target && cap < 1048576u64 {
         cap = cap * 2u64
     }
     Vec.filled<u64>(cap, 0u64)
@@ -415,6 +415,112 @@ fn is_date_bytes(data: [u8], s: u64, e: u64) -> bool {
         true
     } else {
         data[s + 10u64] == 84u8 || data[s + 10u64] == 32u8
+    }
+}
+
+fn is_slash_date_bytes(data: [u8], s0: u64, e0: u64) -> bool {
+    let s = trim_start(data, s0, e0)
+    let e = trim_end(data, s, e0)
+    if e - s != 10u64 { return false }
+    if !is_digit(data[s]) || !is_digit(data[s + 1u64]) || data[s + 2u64] != 47u8 { return false }
+    if !is_digit(data[s + 3u64]) || !is_digit(data[s + 4u64]) || data[s + 5u64] != 47u8 { return false }
+    is_digit(data[s + 6u64]) && is_digit(data[s + 7u64]) && is_digit(data[s + 8u64]) && is_digit(data[s + 9u64])
+}
+
+fn has_outer_ws(data: [u8], s: u64, e: u64) -> bool {
+    e > s && (is_ws(data[s]) || is_ws(data[e - 1u64]))
+}
+
+fn out_json_typed_field(mut out: [u8], mut ob: OutBuf, data: [u8], s0: u64, e0: u64, dom: u8) {
+    let ts = trim_start(data, s0, e0)
+    let te = trim_end(data, ts, e0)
+    if te <= ts {
+        out_str(mut out, mut ob, "null")
+        return
+    }
+    if dom == TYPE_INT && is_int_bytes(data, ts, te) {
+        let j: u64 = if data[ts] == 43u8 { ts + 1u64 } else { ts }
+        let k: u64 = if data[j] == 45u8 { j + 1u64 } else { j }
+        let bad_zero = (te - k > 1u64) && data[k] == 48u8
+        if !bad_zero {
+            while j < te {
+                out_byte(mut out, mut ob, data[j])
+                j += 1u64
+            }
+            return
+        }
+    } else if dom == TYPE_FLOAT && (is_int_bytes(data, ts, te) || is_float_bytes(data, ts, te)) {
+        let j: u64 = if data[ts] == 43u8 { ts + 1u64 } else { ts }
+        let k: u64 = if data[j] == 45u8 { j + 1u64 } else { j }
+        let bad_dot = k < te && data[k] == 46u8
+        let bad_zero = (te - k > 1u64) && data[k] == 48u8 && data[k + 1u64] != 46u8
+        let bad_trail = te > k && data[te - 1u64] == 46u8
+        if !bad_dot && !bad_zero && !bad_trail {
+            while j < te {
+                out_byte(mut out, mut ob, data[j])
+                j += 1u64
+            }
+            return
+        }
+    } else if dom == TYPE_BOOL && is_bool_bytes(data, ts, te) {
+        let b0 = to_lower(data[ts])
+        if b0 == 116u8 || b0 == 121u8 {
+            out_str(mut out, mut ob, "true")
+        } else {
+            out_str(mut out, mut ob, "false")
+        }
+        return
+    }
+    out_json_bytes(mut out, mut ob, data, s0, e0, 1024u64)
+}
+
+fn infer_types_for_clean(
+    data: [u8],
+    data_start: u64,
+    delim: u8,
+    num_cols: u64,
+    mut f_start: Vec<u64>,
+    mut f_end: Vec<u64>,
+    mut f_quoted: Vec<u8>,
+) -> Vec<u8> {
+    let dom_types: Vec<u8> = Vec.filled<u8>(num_cols, TYPE_STRING)
+    let c_ne = Vec.filled<u64>(num_cols, 0u64)
+    let c_int = Vec.filled<u64>(num_cols, 0u64)
+    let c_fl = Vec.filled<u64>(num_cols, 0u64)
+    let c_bo = Vec.filled<u64>(num_cols, 0u64)
+    let c_em = Vec.filled<u64>(num_cols, 0u64)
+    let c_da = Vec.filled<u64>(num_cols, 0u64)
+    let sp: u64 = data_start
+    while sp < data.len() {
+        let rs = parse_csv_row(data, sp, delim, mut f_start, mut f_end, mut f_quoted)
+        sp = rs.next_pos
+        if rs.is_empty || rs.unclosed_quote || rs.field_count != num_cols { continue }
+        for c in 0..num_cols {
+            let vtu = col_type_u8(classify_bytes(data, f_start[c], f_end[c]))
+            if vtu != TYPE_EMPTY {
+                c_ne[c] += 1u64
+                if vtu == TYPE_INT { c_int[c] += 1u64 }
+                else if vtu == TYPE_FLOAT { c_fl[c] += 1u64 }
+                else if vtu == TYPE_BOOL { c_bo[c] += 1u64 }
+                else if vtu == TYPE_EMAIL { c_em[c] += 1u64 }
+                else if vtu == TYPE_DATE { c_da[c] += 1u64 }
+            }
+        }
+    }
+    for c in 0..num_cols {
+        let dt = infer_dominant_type(c_ne[c], c_int[c], c_fl[c], c_bo[c], c_em[c], c_da[c])
+        dom_types[c] = col_type_u8(dt)
+    }
+    dom_types
+}
+
+fn col_kept(keep_cols: [u8], c: u64) -> bool {
+    if keep_cols.len() == 0u64 {
+        true
+    } else if c < keep_cols.len() {
+        keep_cols[c] != 0u8
+    } else {
+        true
     }
 }
 
@@ -782,7 +888,7 @@ fn analyze_ndjson(data: [u8], mut out: [u8]) -> u32 {
     let hs = make_health_score(total_rows, malformed_rows, duplicate_rows, empty_rows, 0u64, 0u64, 1u64)
     out_str(mut out, mut ob, "{\"format\":\"ndjson\",\"bytes\":")
     out_u64(mut out, mut ob, data.len())
-    out_str(mut out, mut ob, ",\"total_rows\":")
+    out_str(mut out, mut ob, ",\"passes\":1,\"total_rows\":")
     out_u64(mut out, mut ob, row_num)
     out_str(mut out, mut ob, ",\"data_rows\":")
     out_u64(mut out, mut ob, total_rows)
@@ -798,7 +904,7 @@ fn analyze_ndjson(data: [u8], mut out: [u8]) -> u32 {
     out_u64(mut out, mut ob, total_rows - malformed_rows)
     out_str(mut out, mut ob, ",\"missing\":0,\"invalid\":")
     out_u64(mut out, mut ob, malformed_rows)
-    out_str(mut out, mut ob, ",\"has_min\":false,\"min\":0,\"max\":0,\"sample_bad\":\"\"}],\"issues\":[")
+    out_str(mut out, mut ob, ",\"whitespace\":0,\"negatives\":0,\"mixed_dates\":false,\"has_min\":false,\"min\":0,\"max\":0,\"sample_bad\":\"\"}],\"issues\":[")
     for k in 0..issues.len() {
         if k > 0u64 { out_byte(mut out, mut ob, 44u8) }
         out_str(mut out, mut ob, "{\"row\":")
@@ -816,7 +922,7 @@ fn analyze_ndjson(data: [u8], mut out: [u8]) -> u32 {
         out_u64(mut out, mut ob, preview_r[k])
         out_str(mut out, mut ob, ",\"flag\":")
         out_u64(mut out, mut ob, preview_bad[k].to_u64())
-        out_str(mut out, mut ob, ",\"cells\":[")
+        out_str(mut out, mut ob, ",\"bad_cols\":[],\"cells\":[")
         out_json_bytes(mut out, mut ob, data, preview_s[k], preview_e[k], 160u64)
         out_str(mut out, mut ob, "]}")
     }
@@ -829,7 +935,7 @@ fn analyze_ndjson(data: [u8], mut out: [u8]) -> u32 {
 pub fn analyze_bytes(data: [u8], mut out: [u8]) -> u32 {
     if data.len() == 0u64 {
         let ob = OutBuf { pos: 0u64, overflow: false }
-        out_str(mut out, mut ob, "{\"format\":\"empty\",\"bytes\":0,\"total_rows\":0,\"data_rows\":0,\"columns\":0,\"empty_rows\":0,\"malformed_rows\":0,\"duplicate_rows\":0,\"missing_cells\":0,\"invalid_cells\":0,\"health_score\":0,\"col_stats\":[],\"issues\":[],\"headers\":[],\"preview\":[]}")
+        out_str(mut out, mut ob, "{\"format\":\"empty\",\"bytes\":0,\"passes\":1,\"total_rows\":0,\"data_rows\":0,\"columns\":0,\"empty_rows\":0,\"malformed_rows\":0,\"duplicate_rows\":0,\"missing_cells\":0,\"invalid_cells\":0,\"health_score\":0,\"col_stats\":[],\"issues\":[],\"headers\":[],\"preview\":[]}")
         return if ob.overflow { 0u32 } else { ob.pos.to_u32() }
     }
     if is_ndjson(data) {
@@ -856,8 +962,9 @@ pub fn analyze_bytes(data: [u8], mut out: [u8]) -> u32 {
             empty_rows += 1u64
         } else {
             for c in 0..f_start.len() {
-                header_s.push(trim_start(data, f_start[c], f_end[c]))
-                header_e.push(trim_end(data, trim_start(data, f_start[c], f_end[c]), f_end[c]))
+                let hs = trim_start(data, f_start[c], f_end[c])
+                header_s.push(hs)
+                header_e.push(trim_end(data, hs, f_end[c]))
             }
             got_header = true
         }
@@ -867,13 +974,13 @@ pub fn analyze_bytes(data: [u8], mut out: [u8]) -> u32 {
         let ob = OutBuf { pos: 0u64, overflow: false }
         out_str(mut out, mut ob, "{\"format\":\"csv\",\"bytes\":")
         out_u64(mut out, mut ob, data.len())
-        out_str(mut out, mut ob, ",\"total_rows\":0,\"data_rows\":0,\"columns\":0,\"empty_rows\":")
+        out_str(mut out, mut ob, ",\"passes\":1,\"total_rows\":0,\"data_rows\":0,\"columns\":0,\"empty_rows\":")
         out_u64(mut out, mut ob, empty_rows)
         out_str(mut out, mut ob, ",\"malformed_rows\":0,\"duplicate_rows\":0,\"missing_cells\":0,\"invalid_cells\":0,\"health_score\":0,\"col_stats\":[],\"issues\":[],\"headers\":[],\"preview\":[]}")
         return if ob.overflow { 0u32 } else { ob.pos.to_u32() }
     }
 
-    // Per-column counters (pass 1: infer dominant types + count rows/dupes/malformed/missing).
+    // Per-column counters (pass 1: single pass for types, min/max, whitespace, negatives, dupes, AND preview cache!).
     let c_non_empty = Vec.filled<u64>(num_cols, 0u64)
     let c_missing = Vec.filled<u64>(num_cols, 0u64)
     let c_int = Vec.filled<u64>(num_cols, 0u64)
@@ -881,6 +988,9 @@ pub fn analyze_bytes(data: [u8], mut out: [u8]) -> u32 {
     let c_bool = Vec.filled<u64>(num_cols, 0u64)
     let c_email = Vec.filled<u64>(num_cols, 0u64)
     let c_date = Vec.filled<u64>(num_cols, 0u64)
+    let c_slash_date = Vec.filled<u64>(num_cols, 0u64)
+    let c_ws = Vec.filled<u64>(num_cols, 0u64)
+    let c_neg = Vec.filled<u64>(num_cols, 0u64)
     let c_has_min = Vec.filled<u8>(num_cols, 0u8)
     let c_min = Vec.filled<i64>(num_cols, 0)
     let c_max = Vec.filled<i64>(num_cols, 0)
@@ -892,6 +1002,14 @@ pub fn analyze_bytes(data: [u8], mut out: [u8]) -> u32 {
     let missing_cells: u64 = 0u64
     let seen = hashset_new(data.len() / 64u64)
     let issues: Vec<IssueRec> = []
+
+    // Preview cache populated directly in Pass 1 (eliminates Pass 3 and seen3 completely!).
+    let pv_row: Vec<u64> = []
+    let pv_flag: Vec<u8> = []
+    let pv_base: Vec<u64> = []
+    let pv_fc: Vec<u64> = []
+    let pv_fs: Vec<u64> = []
+    let pv_fe: Vec<u64> = []
 
     while pos < data.len() {
         let row_origin = pos
@@ -923,14 +1041,33 @@ pub fn analyze_bytes(data: [u8], mut out: [u8]) -> u32 {
             }
         }
 
-        // Exact duplicate check over trimmed row bytes.
+        // Exact duplicate check over trimmed row bytes (computed ONCE).
         let r_end = if pos > row_origin && data[pos - 1u64] == 10u8 { pos - 1u64 } else { pos }
         let r_trim_e = trim_end(data, row_origin, r_end)
-        let h = hash_range(data, row_origin, r_trim_e)
-        if !hashset_insert(mut seen, h) {
+        let is_dupe = !hashset_insert(mut seen, hash_range(data, row_origin, r_trim_e))
+        if is_dupe {
             duplicate_rows += 1u64
             if issues.len() < MAX_ISSUES {
                 issues.push(IssueRec { row: row_num, kind: 3u8, col: 0u64, ds: row_origin, de: r_trim_e })
+            }
+        }
+
+        // Cache preview row offsets during Pass 1.
+        if pv_row.len() < MAX_PREVIEW_ROWS {
+            let pflag: u8 = if is_bad_row {
+                1u8
+            } else if is_dupe {
+                2u8
+            } else {
+                0u8
+            }
+            pv_row.push(row_num)
+            pv_flag.push(pflag)
+            pv_base.push(pv_fs.len())
+            pv_fc.push(f_start.len())
+            for c in 0..f_start.len() {
+                pv_fs.push(f_start[c])
+                pv_fe.push(f_end[c])
             }
         }
 
@@ -938,6 +1075,9 @@ pub fn analyze_bytes(data: [u8], mut out: [u8]) -> u32 {
             for c in 0..num_cols {
                 let fs = f_start[c]
                 let fe = f_end[c]
+                if has_outer_ws(data, fs, fe) {
+                    c_ws[c] += 1u64
+                }
                 let vt = classify_bytes(data, fs, fe)
                 let vtu = col_type_u8(vt)
                 if vtu == TYPE_EMPTY {
@@ -949,6 +1089,7 @@ pub fn analyze_bytes(data: [u8], mut out: [u8]) -> u32 {
                         c_int[c] += 1u64
                         match parse_i64_range(data, fs, fe) {
                             .Some(iv) => {
+                                if iv < 0 { c_neg[c] += 1u64 }
                                 if c_has_min[c] == 0u8 {
                                     c_has_min[c] = 1u8
                                     c_min[c] = iv
@@ -962,59 +1103,66 @@ pub fn analyze_bytes(data: [u8], mut out: [u8]) -> u32 {
                         }
                     } else if vtu == TYPE_FLOAT {
                         c_float[c] += 1u64
+                        let ts = trim_start(data, fs, fe)
+                        if ts < fe && data[ts] == 45u8 { c_neg[c] += 1u64 }
                     } else if vtu == TYPE_BOOL {
                         c_bool[c] += 1u64
                     } else if vtu == TYPE_EMAIL {
                         c_email[c] += 1u64
                     } else if vtu == TYPE_DATE {
                         c_date[c] += 1u64
+                    } else if is_slash_date_bytes(data, fs, fe) {
+                        c_slash_date[c] += 1u64
                     }
                 }
             }
         }
     }
 
-    // Finalize dominant type per column.
+    // Finalize dominant type per column & decide if conditional Pass 2 is even needed!
     let dom_types: Vec<u8> = []
+    let col_mixed = Vec.filled<u8>(num_cols, 0u8)
+    let needs_pass2: bool = false
     for c in 0..num_cols {
         let dt = infer_dominant_type(c_non_empty[c], c_int[c], c_float[c], c_bool[c], c_email[c], c_date[c])
-        dom_types.push(col_type_u8(dt))
+        let dtu = col_type_u8(dt)
+        dom_types.push(dtu)
+        let matched: u64 = if dtu == TYPE_INT {
+            c_int[c]
+        } else if dtu == TYPE_FLOAT {
+            c_int[c] + c_float[c]
+        } else if dtu == TYPE_BOOL {
+            c_bool[c]
+        } else if dtu == TYPE_EMAIL {
+            c_email[c]
+        } else if dtu == TYPE_DATE {
+            c_date[c]
+        } else {
+            c_non_empty[c]
+        }
+        if matched < c_non_empty[c] {
+            col_mixed[c] = 1u8
+            needs_pass2 = true
+        }
     }
 
-    // Pass 2: count invalid-type cells + capture sample bad values + collect preview rows.
+    // Conditional Pass 2: ONLY runs when at least one column actually has mixed types!
+    // Never allocates a second hash set, and skips clean columns completely.
     let c_invalid = Vec.filled<u64>(num_cols, 0u64)
     let c_bad_s = Vec.filled<u64>(num_cols, 0u64)
     let c_bad_e = Vec.filled<u64>(num_cols, 0u64)
     let invalid_cells: u64 = 0u64
 
-    let ob = OutBuf { pos: 0u64, overflow: false }
-    out_str(mut out, mut ob, "{\"format\":")
-    out_json_str(mut out, mut ob, delim_name(delim))
-    out_str(mut out, mut ob, ",\"bytes\":")
-    out_u64(mut out, mut ob, data.len())
-
-    // Build preview JSON directly into a scratch Vec<u8> while scanning pass 2.
-    let preview_buf: Vec<u8> = []
-    let p_count: u64 = 0u64
-    let seen2 = hashset_new(data.len() / 64u64)
-    let pos2: u64 = data_start
-    let rnum2: u64 = 1u64
-
-    while pos2 < data.len() {
-        let origin2 = pos2
-        let rs = parse_csv_row(data, pos2, delim, mut f_start, mut f_end, mut f_quoted)
-        rnum2 += 1u64
-        pos2 = rs.next_pos
-        if rs.is_empty { continue }
-
-        let r_end2 = if pos2 > origin2 && data[pos2 - 1u64] == 10u8 { pos2 - 1u64 } else { pos2 }
-        let r_trim_e2 = trim_end(data, origin2, r_end2)
-        let is_dupe2 = !hashset_insert(mut seen2, hash_range(data, origin2, r_trim_e2))
-        let is_mal2 = rs.unclosed_quote || rs.field_count != num_cols
-
-        let row_has_type_err: bool = false
-        if !is_mal2 {
+    if needs_pass2 {
+        let pos2: u64 = data_start
+        let rnum2: u64 = 1u64
+        while pos2 < data.len() {
+            let rs = parse_csv_row(data, pos2, delim, mut f_start, mut f_end, mut f_quoted)
+            rnum2 += 1u64
+            pos2 = rs.next_pos
+            if rs.is_empty || rs.unclosed_quote || rs.field_count != num_cols { continue }
             for c in 0..num_cols {
+                if col_mixed[c] == 0u8 { continue }
                 let fs = f_start[c]
                 let fe = f_end[c]
                 let vt = classify_bytes(data, fs, fe)
@@ -1022,29 +1170,28 @@ pub fn analyze_bytes(data: [u8], mut out: [u8]) -> u32 {
                 if !value_matches_dominant(dom, vt) {
                     c_invalid[c] += 1u64
                     invalid_cells += 1u64
-                    row_has_type_err = true
                     if c_bad_e[c] == 0u64 {
                         c_bad_s[c] = trim_start(data, fs, fe)
                         c_bad_e[c] = trim_end(data, c_bad_s[c], fe)
                     }
                     if issues.len() < MAX_ISSUES {
-                        issues.push(IssueRec { row: rnum2, kind: 4u8, col: c, ds: trim_start(data, fs, fe), de: trim_end(data, trim_start(data, fs, fe), fe) })
+                        let ts = trim_start(data, fs, fe)
+                        issues.push(IssueRec { row: rnum2, kind: 4u8, col: c, ds: ts, de: trim_end(data, ts, fe) })
                     }
                 }
             }
-        }
-
-        // Record up to MAX_PREVIEW_ROWS into output after headers? We store offsets in vectors!
-        if p_count < MAX_PREVIEW_ROWS {
-            p_count += 1u64
-            let _ = is_dupe2
-            let _ = row_has_type_err
-            let _ = preview_buf
         }
     }
 
     let hs = make_health_score(data_rows, malformed_rows, duplicate_rows, empty_rows, invalid_cells, missing_cells, num_cols)
 
+    let ob = OutBuf { pos: 0u64, overflow: false }
+    out_str(mut out, mut ob, "{\"format\":")
+    out_json_str(mut out, mut ob, delim_name(delim))
+    out_str(mut out, mut ob, ",\"bytes\":")
+    out_u64(mut out, mut ob, data.len())
+    out_str(mut out, mut ob, ",\"passes\":")
+    out_u64(mut out, mut ob, if needs_pass2 { 2u64 } else { 1u64 })
     out_str(mut out, mut ob, ",\"total_rows\":")
     out_u64(mut out, mut ob, row_num)
     out_str(mut out, mut ob, ",\"data_rows\":")
@@ -1071,7 +1218,7 @@ pub fn analyze_bytes(data: [u8], mut out: [u8]) -> u32 {
         out_json_bytes(mut out, mut ob, data, header_s[c], header_e[c], 64u64)
     }
 
-    // Column stats
+    // Column stats (now includes whitespace_cells, negatives, and mixed_dates!)
     out_str(mut out, mut ob, "],\"col_stats\":[")
     for c in 0..num_cols {
         if c > 0u64 { out_byte(mut out, mut ob, 44u8) }
@@ -1086,6 +1233,16 @@ pub fn analyze_bytes(data: [u8], mut out: [u8]) -> u32 {
         out_u64(mut out, mut ob, c_missing[c])
         out_str(mut out, mut ob, ",\"invalid\":")
         out_u64(mut out, mut ob, c_invalid[c])
+        out_str(mut out, mut ob, ",\"whitespace\":")
+        out_u64(mut out, mut ob, c_ws[c])
+        out_str(mut out, mut ob, ",\"negatives\":")
+        out_u64(mut out, mut ob, c_neg[c])
+        out_str(mut out, mut ob, ",\"mixed_dates\":")
+        if c_date[c] > 0u64 && c_slash_date[c] > 0u64 {
+            out_str(mut out, mut ob, "true")
+        } else {
+            out_str(mut out, mut ob, "false")
+        }
         out_str(mut out, mut ob, ",\"has_min\":")
         if c_has_min[c] != 0u8 {
             out_str(mut out, mut ob, "true,\"min\":")
@@ -1123,41 +1280,23 @@ pub fn analyze_bytes(data: [u8], mut out: [u8]) -> u32 {
         out_byte(mut out, mut ob, 125u8)
     }
 
-    // Preview rows (emit first MAX_PREVIEW_ROWS non-empty data rows with cell validity flags!)
+    // Preview rows emitted straight from Pass 1 cache (ZERO Pass 3!)
     out_str(mut out, mut ob, "],\"preview\":[")
-    let seen3 = hashset_new(data.len() / 64u64)
-    let pos3: u64 = data_start
-    let rnum3: u64 = 1u64
-    let emitted: u64 = 0u64
-    while pos3 < data.len() && emitted < MAX_PREVIEW_ROWS {
-        let origin3 = pos3
-        let rs = parse_csv_row(data, pos3, delim, mut f_start, mut f_end, mut f_quoted)
-        rnum3 += 1u64
-        pos3 = rs.next_pos
-        if rs.is_empty { continue }
-        let r_end3 = if pos3 > origin3 && data[pos3 - 1u64] == 10u8 { pos3 - 1u64 } else { pos3 }
-        let r_trim_e3 = trim_end(data, origin3, r_end3)
-        let is_dupe3 = !hashset_insert(mut seen3, hash_range(data, origin3, r_trim_e3))
-        let is_mal3 = rs.unclosed_quote || rs.field_count != num_cols
-
-        let flag: u8 = if is_mal3 {
-            1u8
-        } else if is_dupe3 {
-            2u8
-        } else {
-            0u8
-        }
-
-        if emitted > 0u64 { out_byte(mut out, mut ob, 44u8) }
+    for k in 0..pv_row.len() {
+        if k > 0u64 { out_byte(mut out, mut ob, 44u8) }
+        let base = pv_base[k]
+        let fc = pv_fc[k]
+        let pflag = pv_flag[k]
         out_str(mut out, mut ob, "{\"row\":")
-        out_u64(mut out, mut ob, rnum3)
+        out_u64(mut out, mut ob, pv_row[k])
         out_str(mut out, mut ob, ",\"flag\":")
-        out_u64(mut out, mut ob, flag.to_u64())
+        out_u64(mut out, mut ob, pflag.to_u64())
         out_str(mut out, mut ob, ",\"bad_cols\":[")
         let bc: u64 = 0u64
-        if !is_mal3 {
-            for c in 0..num_cols {
-                let vt = classify_bytes(data, f_start[c], f_end[c])
+        if pflag != 1u8 {
+            for c in 0..std.num.min(fc, num_cols) {
+                if col_mixed[c] == 0u8 { continue }
+                let vt = classify_bytes(data, pv_fs[base + c], pv_fe[base + c])
                 let .Some(dom) = ColType.check(dom_types[c]) else { continue }
                 if !value_matches_dominant(dom, vt) {
                     if bc > 0u64 { out_byte(mut out, mut ob, 44u8) }
@@ -1167,21 +1306,20 @@ pub fn analyze_bytes(data: [u8], mut out: [u8]) -> u32 {
             }
         }
         out_str(mut out, mut ob, "],\"cells\":[")
-        for c in 0..f_start.len() {
+        for c in 0..fc {
             if c > 0u64 { out_byte(mut out, mut ob, 44u8) }
-            out_json_bytes(mut out, mut ob, data, f_start[c], f_end[c], 80u64)
+            out_json_bytes(mut out, mut ob, data, pv_fs[base + c], pv_fe[base + c], 80u64)
         }
         out_str(mut out, mut ob, "]}")
-        emitted += 1u64
     }
 
     out_str(mut out, mut ob, "]}")
     if ob.overflow { 0u32 } else { ob.pos.to_u32() }
 }
 
-// ── Clean Entry (Outputs normalized RFC-4180 CSV or cleaned NDJSON) ────────────────────────────
+// ── Clean Entry (supports key-column dedupe & column selection!) ────────────────────────────────
 
-pub fn clean_bytes(data: [u8], mut out: [u8], flags: u32) -> u32 {
+pub fn clean_bytes_ext(data: [u8], mut out: [u8], flags: u32, key_col: i32, keep_cols: [u8]) -> u32 {
     if data.len() == 0u64 { return 0u32 }
     let drop_empty = (flags & FLAG_DROP_EMPTY) != 0u32
     let drop_mal = (flags & FLAG_DROP_MALFORMED) != 0u32
@@ -1221,7 +1359,7 @@ pub fn clean_bytes(data: [u8], mut out: [u8], flags: u32) -> u32 {
     let f_end: Vec<u64> = []
     let f_quoted: Vec<u8> = []
 
-    // Locate and emit header.
+    // Locate and emit header (honoring keep_cols!).
     let pos: u64 = 0u64
     let num_cols: u64 = 0u64
     let got_header: bool = false
@@ -1233,8 +1371,11 @@ pub fn clean_bytes(data: [u8], mut out: [u8], flags: u32) -> u32 {
             continue
         }
         num_cols = f_start.len()
+        let first: bool = true
         for c in 0..num_cols {
-            if c > 0u64 { out_byte(mut out, mut ob, 44u8) }
+            if !col_kept(keep_cols, c) { continue }
+            if !first { out_byte(mut out, mut ob, 44u8) }
+            first = false
             let s = if trim_fields { trim_start(data, f_start[c], f_end[c]) } else { f_start[c] }
             let e = if trim_fields { trim_end(data, s, f_end[c]) } else { f_end[c] }
             out_csv_field(mut out, mut ob, data, s, e, f_quoted[c] != 0u8)
@@ -1247,40 +1388,12 @@ pub fn clean_bytes(data: [u8], mut out: [u8], flags: u32) -> u32 {
     }
 
     let data_start = pos
-
-    // If dropping invalid-type rows, infer dominant column types first.
-    let dom_types: Vec<u8> = Vec.filled<u8>(num_cols, TYPE_STRING)
-    if drop_bad_types {
-        let c_ne = Vec.filled<u64>(num_cols, 0u64)
-        let c_int = Vec.filled<u64>(num_cols, 0u64)
-        let c_fl = Vec.filled<u64>(num_cols, 0u64)
-        let c_bo = Vec.filled<u64>(num_cols, 0u64)
-        let c_em = Vec.filled<u64>(num_cols, 0u64)
-        let c_da = Vec.filled<u64>(num_cols, 0u64)
-        let sp: u64 = data_start
-        while sp < data.len() {
-            let rs = parse_csv_row(data, sp, delim, mut f_start, mut f_end, mut f_quoted)
-            sp = rs.next_pos
-            if rs.is_empty || rs.unclosed_quote || rs.field_count != num_cols { continue }
-            for c in 0..num_cols {
-                let vtu = col_type_u8(classify_bytes(data, f_start[c], f_end[c]))
-                if vtu != TYPE_EMPTY {
-                    c_ne[c] += 1u64
-                    if vtu == TYPE_INT { c_int[c] += 1u64 }
-                    else if vtu == TYPE_FLOAT { c_fl[c] += 1u64 }
-                    else if vtu == TYPE_BOOL { c_bo[c] += 1u64 }
-                    else if vtu == TYPE_EMAIL { c_em[c] += 1u64 }
-                    else if vtu == TYPE_DATE { c_da[c] += 1u64 }
-                }
-            }
-        }
-        for c in 0..num_cols {
-            let dt = infer_dominant_type(c_ne[c], c_int[c], c_fl[c], c_bo[c], c_em[c], c_da[c])
-            dom_types[c] = col_type_u8(dt)
-        }
+    let dom_types: Vec<u8> = if drop_bad_types {
+        infer_types_for_clean(data, data_start, delim, num_cols, mut f_start, mut f_end, mut f_quoted)
+    } else {
+        Vec.filled<u8>(num_cols, TYPE_STRING)
     }
 
-    // Emit cleaned rows.
     while pos < data.len() {
         let origin = pos
         let rs = parse_csv_row(data, pos, delim, mut f_start, mut f_end, mut f_quoted)
@@ -1303,9 +1416,19 @@ pub fn clean_bytes(data: [u8], mut out: [u8], flags: u32) -> u32 {
         }
 
         if dedupe {
-            // Hash normalized trimmed fields when trim_fields is active.
             let h: u64 = FNV_OFFSET
-            if trim_fields {
+            if key_col >= 0 && key_col.to_u64() < f_start.len() {
+                let kc = key_col.to_u64()
+                let ks = trim_start(data, f_start[kc], f_end[kc])
+                let ke = trim_end(data, ks, f_end[kc])
+                if ke > ks {
+                    h = hash_range(data, ks, ke)
+                } else {
+                    // Do not collapse empty keys onto each other; fall back to full row hash.
+                    let r_end = if pos > origin && data[pos - 1u64] == 10u8 { pos - 1u64 } else { pos }
+                    h = hash_range(data, origin, trim_end(data, origin, r_end))
+                }
+            } else if trim_fields {
                 for c in 0..f_start.len() {
                     let s = trim_start(data, f_start[c], f_end[c])
                     let e = trim_end(data, s, f_end[c])
@@ -1323,8 +1446,11 @@ pub fn clean_bytes(data: [u8], mut out: [u8], flags: u32) -> u32 {
             if !hashset_insert(mut seen, h) { continue }
         }
 
+        let first: bool = true
         for c in 0..f_start.len() {
-            if c > 0u64 { out_byte(mut out, mut ob, 44u8) }
+            if !col_kept(keep_cols, c) { continue }
+            if !first { out_byte(mut out, mut ob, 44u8) }
+            first = false
             let s = if trim_fields { trim_start(data, f_start[c], f_end[c]) } else { f_start[c] }
             let e = if trim_fields { trim_end(data, s, f_end[c]) } else { f_end[c] }
             out_csv_field(mut out, mut ob, data, s, e, f_quoted[c] != 0u8)
@@ -1332,6 +1458,147 @@ pub fn clean_bytes(data: [u8], mut out: [u8], flags: u32) -> u32 {
         out_byte(mut out, mut ob, 10u8)
     }
 
+    if ob.overflow { 0u32 } else { ob.pos.to_u32() }
+}
+
+pub fn clean_bytes(data: [u8], mut out: [u8], flags: u32) -> u32 {
+    let empty_keep: Vec<u8> = []
+    clean_bytes_ext(data, mut out, flags, -1, empty_keep.view_of())
+}
+
+// ── Clean CSV/TSV → Typed JSON Array Exporter ───────────────────────────────────────────────────
+
+pub fn to_json_bytes(data: [u8], mut out: [u8], flags: u32, key_col: i32, keep_cols: [u8]) -> u32 {
+    if data.len() == 0u64 { return 0u32 }
+    let ob = OutBuf { pos: 0u64, overflow: false }
+    if is_ndjson(data) {
+        let drop_mal = (flags & FLAG_DROP_MALFORMED) != 0u32
+        let dedupe = (flags & FLAG_DEDUPE) != 0u32
+        let seen = hashset_new(data.len() / 64u64)
+        out_byte(mut out, mut ob, 91u8)
+        let first_item: bool = true
+        let pos: u64 = 0u64
+        while pos < data.len() {
+            let end: u64 = pos
+            while end < data.len() && data[end] != 10u8 { end += 1u64 }
+            let s = trim_start(data, pos, end)
+            let e = trim_end(data, s, end)
+            pos = if end < data.len() { end + 1u64 } else { data.len() }
+            if e <= s { continue }
+            if drop_mal && !ndjson_line_valid(data, s, e) { continue }
+            if dedupe && !hashset_insert(mut seen, hash_range(data, s, e)) { continue }
+            if !first_item { out_byte(mut out, mut ob, 44u8) }
+            first_item = false
+            let i: u64 = s
+            while i < e {
+                out_byte(mut out, mut ob, data[i])
+                i += 1u64
+            }
+        }
+        out_byte(mut out, mut ob, 93u8)
+        return if ob.overflow { 0u32 } else { ob.pos.to_u32() }
+    }
+
+    let drop_mal = (flags & FLAG_DROP_MALFORMED) != 0u32
+    let dedupe = (flags & FLAG_DEDUPE) != 0u32
+    let trim_fields = (flags & FLAG_TRIM_FIELDS) != 0u32
+    let drop_bad_types = (flags & FLAG_DROP_BAD_TYPES) != 0u32
+
+    let delim = detect_delim(data)
+    let f_start: Vec<u64> = []
+    let f_end: Vec<u64> = []
+    let f_quoted: Vec<u8> = []
+
+    let pos: u64 = 0u64
+    let header_s: Vec<u64> = []
+    let header_e: Vec<u64> = []
+    let got_header: bool = false
+    while pos < data.len() && !got_header {
+        let rs = parse_csv_row(data, pos, delim, mut f_start, mut f_end, mut f_quoted)
+        pos = rs.next_pos
+        if rs.is_empty { continue }
+        for c in 0..f_start.len() {
+            let hs = trim_start(data, f_start[c], f_end[c])
+            header_s.push(hs)
+            header_e.push(trim_end(data, hs, f_end[c]))
+        }
+        got_header = true
+    }
+    let num_cols = header_s.len()
+    if !got_header || num_cols == 0u64 {
+        out_str(mut out, mut ob, "[]")
+        return if ob.overflow { 0u32 } else { ob.pos.to_u32() }
+    }
+
+    let data_start = pos
+    let dom_types = infer_types_for_clean(data, data_start, delim, num_cols, mut f_start, mut f_end, mut f_quoted)
+    let seen = hashset_new(data.len() / 64u64)
+
+    out_byte(mut out, mut ob, 91u8)
+    let emitted: u64 = 0u64
+    while pos < data.len() {
+        let origin = pos
+        let rs = parse_csv_row(data, pos, delim, mut f_start, mut f_end, mut f_quoted)
+        pos = rs.next_pos
+        if rs.is_empty { continue }
+        let is_mal = rs.unclosed_quote || rs.field_count != num_cols
+        if drop_mal && is_mal { continue }
+        if drop_bad_types && !is_mal {
+            let bad_t: bool = false
+            for c in 0..num_cols {
+                let vt = classify_bytes(data, f_start[c], f_end[c])
+                let .Some(dom) = ColType.check(dom_types[c]) else { continue }
+                if !value_matches_dominant(dom, vt) { bad_t = true }
+            }
+            if bad_t { continue }
+        }
+        if dedupe {
+            let h: u64 = FNV_OFFSET
+            if key_col >= 0 && key_col.to_u64() < f_start.len() {
+                let kc = key_col.to_u64()
+                let ks = trim_start(data, f_start[kc], f_end[kc])
+                let ke = trim_end(data, ks, f_end[kc])
+                if ke > ks {
+                    h = hash_range(data, ks, ke)
+                } else {
+                    let r_end = if pos > origin && data[pos - 1u64] == 10u8 { pos - 1u64 } else { pos }
+                    h = hash_range(data, origin, trim_end(data, origin, r_end))
+                }
+            } else if trim_fields {
+                for c in 0..f_start.len() {
+                    let s = trim_start(data, f_start[c], f_end[c])
+                    let e = trim_end(data, s, f_end[c])
+                    let j: u64 = s
+                    while j < e {
+                        h = fnv_byte(h, data[j])
+                        j += 1u64
+                    }
+                    h = fnv_byte(h, 31u8)
+                }
+            } else {
+                let r_end = if pos > origin && data[pos - 1u64] == 10u8 { pos - 1u64 } else { pos }
+                h = hash_range(data, origin, trim_end(data, origin, r_end))
+            }
+            if !hashset_insert(mut seen, h) { continue }
+        }
+
+        if emitted > 0u64 { out_byte(mut out, mut ob, 44u8) }
+        out_byte(mut out, mut ob, 123u8)
+        let first_f: bool = true
+        for c in 0..std.num.min(num_cols, f_start.len()) {
+            if !col_kept(keep_cols, c) { continue }
+            if !first_f { out_byte(mut out, mut ob, 44u8) }
+            first_f = false
+            out_json_bytes(mut out, mut ob, data, header_s[c], header_e[c], 64u64)
+            out_byte(mut out, mut ob, 58u8)
+            let s = if trim_fields { trim_start(data, f_start[c], f_end[c]) } else { f_start[c] }
+            let e = if trim_fields { trim_end(data, s, f_end[c]) } else { f_end[c] }
+            out_json_typed_field(mut out, mut ob, data, s, e, dom_types[c])
+        }
+        out_byte(mut out, mut ob, 125u8)
+        emitted += 1u64
+    }
+    out_byte(mut out, mut ob, 93u8)
     if ob.overflow { 0u32 } else { ob.pos.to_u32() }
 }
 
@@ -1347,14 +1614,27 @@ pub fn rowsift_clean(input: [u8], mut out: [u8], flags: u32) -> u32 {
     clean_bytes(input, mut out, flags)
 }
 
+@export("rowsift_clean_ext")
+pub fn rowsift_clean_ext(input: [u8], mut out: [u8], flags: u32, key_col: i32, keep_cols: [u8]) -> u32 {
+    clean_bytes_ext(input, mut out, flags, key_col, keep_cols)
+}
+
+@export("rowsift_to_json")
+pub fn rowsift_to_json(input: [u8], mut out: [u8], flags: u32, key_col: i32, keep_cols: [u8]) -> u32 {
+    to_json_bytes(input, mut out, flags, key_col, keep_cols)
+}
+
 /// Keep-alive anchor for cdylib linking.
 @export("rowsift_root")
 pub fn rowsift_root(flag: u32) -> u32 {
     if flag == 0x524f_5753u32 {
         let inp: [u8; 4] = [97u8, 44u8, 98u8, 10u8]
-        let out: [u8; 64] = [0u8; 64]
+        let out: [u8; 128] = [0u8; 128]
+        let keep: [u8; 2] = [1u8, 1u8]
         let _ = rowsift_analyze(inp, mut out)
         let _ = rowsift_clean(inp, mut out, 15u32)
+        let _ = rowsift_clean_ext(inp, mut out, 15u32, 0, keep)
+        let _ = rowsift_to_json(inp, mut out, 15u32, -1, keep)
     }
     0x524f_5753u32
 }
