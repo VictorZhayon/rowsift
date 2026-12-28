@@ -106,3 +106,45 @@ test "cleaning is idempotent across random flags and CSV rows" (seed: u64, mut r
     assert len1 == len2
     let _ = seed
 }
+
+test "analyze reports 1-pass on clean CSV and 2-pass plus richer signals on mixed CSV" {
+    let clean = b"id,name,score\n1,Ada,10\n2,Grace,20\n"
+    let out1 = Vec.filled<u8>(8192u64, 0u8)
+    let w1 = analyze_bytes(clean, mut out1.items.slice_mut(0u64, 8192u64))
+    assert w1 > 0u32
+    let j1 = std.text.from_utf8_slice(out1.view_of()[0..w1.to_u64()]) ?? ""
+    assert j1.contains("\"passes\":1")
+    assert j1.contains("\"mixed_dates\":false")
+    assert j1.contains("\"whitespace\":0")
+    assert j1.contains("\"negatives\":0")
+
+    let messy = b"id,name,delta,joined\n1,  Ada  ,-5,2026-01-14\n2,Grace,oops,02/03/2026\n"
+    let out2 = Vec.filled<u8>(8192u64, 0u8)
+    let w2 = analyze_bytes(messy, mut out2.items.slice_mut(0u64, 8192u64))
+    assert w2 > 0u32
+    let j2 = std.text.from_utf8_slice(out2.view_of()[0..w2.to_u64()]) ?? ""
+    assert j2.contains("\"passes\":2")
+    assert j2.contains("\"whitespace\":1")
+    assert j2.contains("\"negatives\":1")
+    assert j2.contains("\"mixed_dates\":true")
+}
+
+test "clean_bytes_ext dedupes by key column without collapsing empty keys and drops columns" {
+    let sample = b"id,email,role\n1,a@example.com,user\n2,a@example.com,admin\n3,,guest\n4,,member\n5,b@example.com,owner\n"
+    let out = Vec.filled<u8>(4096u64, 0u8)
+    let keep: [u8; 3] = [1u8, 1u8, 0u8]
+    let flags = FLAG_DROP_EMPTY | FLAG_DROP_MALFORMED | FLAG_DEDUPE | FLAG_TRIM_FIELDS
+    let written = clean_bytes_ext(sample, mut out.items.slice_mut(0u64, 4096u64), flags, 1, keep)
+    let cleaned = std.text.from_utf8_slice(out.view_of()[0..written.to_u64()]) ?? ""
+    assert cleaned == "id,email\n1,a@example.com\n3,\n4,\n5,b@example.com\n"
+}
+
+test "to_json_bytes emits typed RFC 8259 JSON array honoring flags, key_col, and keep_cols" {
+    let sample = b"id,name,age,zip,active,note\n1,Ada,36,02139,true,ok\n2,Ada Dup,36,02139,false,skip\n3,Grace,,00123,no,  hi  \n"
+    let out = Vec.filled<u8>(4096u64, 0u8)
+    let keep: [u8; 6] = [1u8, 1u8, 1u8, 1u8, 1u8, 0u8]
+    let flags = FLAG_DROP_EMPTY | FLAG_DROP_MALFORMED | FLAG_DEDUPE | FLAG_TRIM_FIELDS
+    let written = to_json_bytes(sample, mut out.items.slice_mut(0u64, 4096u64), flags, 0, keep)
+    let json = std.text.from_utf8_slice(out.view_of()[0..written.to_u64()]) ?? ""
+    assert json == "[{\"id\":1,\"name\":\"Ada\",\"age\":36,\"zip\":\"02139\",\"active\":true},{\"id\":2,\"name\":\"Ada Dup\",\"age\":36,\"zip\":\"02139\",\"active\":false},{\"id\":3,\"name\":\"Grace\",\"age\":null,\"zip\":\"00123\",\"active\":false}]"
+}
