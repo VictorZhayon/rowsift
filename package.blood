@@ -1,0 +1,10 @@
+/// Standalone freestanding WebAssembly CSV/TSV/NDJSON inspector & cleaner in Blood.
+/// Zero host imports, zero GC, zero `unsafe`.
+Package {
+    name: "rowsift"
+    src: "."
+    entry: "rowsift.rowsift_root"
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["rowsift_*"] }
+}
