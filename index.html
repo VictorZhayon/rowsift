@@ -1,0 +1,908 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23090b10'/%3E%3Cpath d='M16 5c0 0 8 9.2 8 14.5a8 8 0 1 1-16 0C8 14.2 16 5 16 5z' fill='%23ef4444'/%3E%3C/svg%3E" />
+  <title>rowsift — Private CSV &amp; NDJSON Inspector</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #090b10;
+      --panel: #11151d;
+      --panel-2: #161b26;
+      --border: #232a38;
+      --text: #e8ecf4;
+      --muted: #8b95a8;
+      --accent: #ef4444;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --bad: #ef4444;
+      --info: #38bdf8;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100svh;
+      background:
+        radial-gradient(900px 420px at 50% -12%, rgba(239, 68, 68, 0.10), transparent 62%),
+        var(--bg);
+      color: var(--text);
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      padding: 22px 16px 40px;
+    }
+
+    .shell {
+      max-width: 1060px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 1.45rem;
+      letter-spacing: -0.02em;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .drop {
+      width: 11px;
+      height: 11px;
+      border-radius: 0 50% 50% 50%;
+      transform: rotate(45deg);
+      background: linear-gradient(135deg, #ff6b6b, #dc2626);
+      box-shadow: 0 0 16px rgba(239, 68, 68, 0.55);
+      display: inline-block;
+    }
+
+    .badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.75rem;
+    }
+
+    .badge {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 5px 10px;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .badge strong { color: var(--text); font-weight: 600; }
+    .badge.accent strong { color: #fca5a5; }
+    .badge.safe strong { color: #86efac; }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+    }
+
+    .dropzone {
+      border: 1.5px dashed #323c50;
+      border-radius: 14px;
+      background: linear-gradient(180deg, rgba(22, 27, 38, 0.7), rgba(17, 21, 29, 0.9));
+      padding: 26px 18px;
+      text-align: center;
+      transition: border-color 140ms ease, background 140ms ease;
+      cursor: pointer;
+    }
+
+    .dropzone.dragover {
+      border-color: var(--accent);
+      background: rgba(239, 68, 68, 0.08);
+    }
+
+    .dropzone h2 {
+      margin: 0 0 6px;
+      font-size: 1.05rem;
+      font-weight: 600;
+    }
+
+    .dropzone p {
+      margin: 0 0 14px;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      justify-content: center;
+      align-items: center;
+    }
+
+    button, .btn {
+      appearance: none;
+      background: #1a202c;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 8px 13px;
+      font-size: 0.82rem;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background 120ms ease, border-color 120ms ease;
+    }
+
+    button:hover { background: #232b3b; border-color: #3a455a; }
+    button.primary {
+      background: #dc2626;
+      border-color: #ef4444;
+      color: #fff;
+    }
+    button.primary:hover { background: #b91c1c; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .status-banner {
+      padding: 12px 14px;
+      border-radius: 10px;
+      background: rgba(239, 68, 68, 0.1);
+      border: 1px solid rgba(239, 68, 68, 0.35);
+      color: #fecaca;
+      font-size: 0.84rem;
+    }
+
+    .hidden { display: none !important; }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 12px;
+    }
+
+    .kpi {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .kpi-label {
+      font-size: 0.75rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .kpi-val {
+      font-size: 1.55rem;
+      font-weight: 700;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      letter-spacing: -0.02em;
+    }
+
+    .kpi-sub {
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+
+    .bar-track {
+      height: 6px;
+      border-radius: 999px;
+      background: #1e2533;
+      overflow: hidden;
+      margin-top: 2px;
+    }
+
+    .bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--ok);
+      transition: width 240ms ease;
+    }
+
+    .section-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .section-head h3 {
+      margin: 0;
+      font-size: 0.95rem;
+      font-weight: 600;
+    }
+
+    .checks {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 14px;
+      margin-bottom: 14px;
+    }
+
+    .checks label {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 0.83rem;
+      color: var(--text);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .checks input[type="checkbox"] {
+      accent-color: var(--accent);
+      width: 15px;
+      height: 15px;
+    }
+
+    .clean-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+
+    .delta {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+
+    .delta strong { color: #86efac; }
+
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: #0d1017;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.8rem;
+      text-align: left;
+    }
+
+    th, td {
+      padding: 8px 10px;
+      border-bottom: 1px solid #1b2230;
+      white-space: nowrap;
+      max-width: 240px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    th {
+      background: #141925;
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 0.74rem;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      position: sticky;
+      top: 0;
+    }
+
+    tbody tr:last-child td { border-bottom: none; }
+    tr.row-bad td { background: rgba(239, 68, 68, 0.09); }
+    tr.row-dupe td { background: rgba(245, 158, 11, 0.09); }
+    td.cell-bad {
+      background: rgba(239, 68, 68, 0.22) !important;
+      color: #fecaca;
+      font-weight: 600;
+    }
+
+    .pill {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.71rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      border: 1px solid transparent;
+    }
+
+    .pill-integer { background: rgba(56, 189, 248, 0.14); color: #7dd3fc; border-color: rgba(56, 189, 248, 0.3); }
+    .pill-float { background: rgba(99, 102, 241, 0.16); color: #a5b4fc; border-color: rgba(99, 102, 241, 0.32); }
+    .pill-email { background: rgba(34, 197, 94, 0.14); color: #86efac; border-color: rgba(34, 197, 94, 0.3); }
+    .pill-date { background: rgba(168, 85, 247, 0.14); color: #d8b4fe; border-color: rgba(168, 85, 247, 0.3); }
+    .pill-boolean { background: rgba(245, 158, 11, 0.14); color: #fcd34d; border-color: rgba(245, 158, 11, 0.3); }
+    .pill-string { background: rgba(148, 163, 184, 0.14); color: #cbd5e1; border-color: rgba(148, 163, 184, 0.25); }
+    .pill-empty { background: rgba(239, 68, 68, 0.14); color: #fca5a5; border-color: rgba(239, 68, 68, 0.3); }
+
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+
+    .controls-inline {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    input[type="search"] {
+      background: #0d1017;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 10px;
+      color: var(--text);
+      font-size: 0.8rem;
+      min-width: 170px;
+    }
+
+    .issues-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 240px;
+      overflow-y: auto;
+    }
+
+    .issue-item {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      background: #0d1017;
+      border: 1px solid #1d2433;
+      border-radius: 8px;
+      padding: 7px 10px;
+      font-size: 0.79rem;
+    }
+
+    .issue-row {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      color: var(--muted);
+      min-width: 56px;
+    }
+
+    .issue-kind {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.71rem;
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: rgba(239, 68, 68, 0.16);
+      color: #fca5a5;
+    }
+
+    .issue-kind.duplicate { background: rgba(245, 158, 11, 0.16); color: #fcd34d; }
+    .issue-kind.empty_row { background: rgba(148, 163, 184, 0.16); color: #cbd5e1; }
+
+    .issue-detail {
+      color: var(--text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.75rem;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 520px;
+    }
+
+    footer {
+      text-align: center;
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-top: 8px;
+    }
+
+    footer a { color: #fca5a5; text-decoration: none; }
+    footer a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header>
+      <h1><span class="drop"></span> rowsift</h1>
+      <div class="badges">
+        <span class="badge safe">privacy: <strong>100% local · 0 uploaded</strong></span>
+        <span class="badge accent" id="wasmBadge">wasm: <strong>loading…</strong></span>
+      </div>
+    </header>
+
+    <div id="errBanner" class="status-banner hidden"></div>
+
+    <div class="dropzone" id="dropzone">
+      <h2>Drop a CSV, TSV, or NDJSON file to inspect &amp; clean</h2>
+      <p>Parsed and cleaned entirely inside your browser with WebAssembly — your file never leaves your device.</p>
+      <input type="file" id="fileInput" accept=".csv,.tsv,.ndjson,.jsonl,.txt" class="hidden" />
+      <div class="btn-row">
+        <button class="primary" id="pickBtn" type="button">Choose file</button>
+        <button type="button" data-sample="customers">Messy Customers CSV</button>
+        <button type="button" data-sample="orders">Broken Orders TSV</button>
+        <button type="button" data-sample="events">API Events NDJSON</button>
+      </div>
+    </div>
+
+    <div id="dashboard" class="hidden" style="display:flex;flex-direction:column;gap:14px;">
+      <div class="kpi-grid">
+        <div class="kpi">
+          <div class="kpi-label">Health score</div>
+          <div class="kpi-val" id="kpiScore">—</div>
+          <div class="bar-track"><div class="bar-fill" id="scoreBar" style="width:0%"></div></div>
+          <div class="kpi-sub" id="kpiFormat">—</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Rows</div>
+          <div class="kpi-val" id="kpiRows">—</div>
+          <div class="kpi-sub" id="kpiRowsSub">—</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Cell issues</div>
+          <div class="kpi-val" id="kpiIssues">—</div>
+          <div class="kpi-sub" id="kpiIssuesSub">—</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Parse speed</div>
+          <div class="kpi-val" id="kpiSpeed">—</div>
+          <div class="kpi-sub" id="kpiSpeedSub">—</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="section-head">
+          <h3>Clean &amp; export</h3>
+          <span class="badge mono" id="fileNameBadge">—</span>
+        </div>
+        <div class="checks">
+          <label><input type="checkbox" id="optEmpty" checked /> Drop empty rows</label>
+          <label><input type="checkbox" id="optMalformed" checked /> Drop malformed rows</label>
+          <label><input type="checkbox" id="optDedupe" checked /> Deduplicate exact rows</label>
+          <label><input type="checkbox" id="optTrim" checked /> Trim whitespace</label>
+          <label><input type="checkbox" id="optBadTypes" /> Drop invalid-type rows</label>
+        </div>
+        <div class="clean-bar">
+          <div class="delta" id="cleanDelta">—</div>
+          <div class="btn-row">
+            <button type="button" id="copyJsonBtn">Copy JSON report</button>
+            <button type="button" class="primary" id="downloadBtn">Download clean CSV</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="section-head">
+          <h3>Column health</h3>
+          <span class="kpi-sub" id="colSummary">—</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Column</th>
+                <th>Type</th>
+                <th>Complete</th>
+                <th>Missing</th>
+                <th>Invalid</th>
+                <th>Range (min–max)</th>
+                <th>Sample bad</th>
+              </tr>
+            </thead>
+            <tbody id="colBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="section-head">
+          <h3>Preview <span class="kpi-sub" id="previewMeta"></span></h3>
+          <div class="controls-inline">
+            <input type="search" id="searchInput" placeholder="Filter preview rows…" />
+            <label style="font-size:0.8rem;color:var(--muted);display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
+              <input type="checkbox" id="issuesOnly" style="accent-color:var(--accent);" /> Issues only
+            </label>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead id="prevHead"></thead>
+            <tbody id="prevBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card" id="issuesCard">
+        <div class="section-head">
+          <h3>Detected issues</h3>
+          <span class="kpi-sub" id="issuesCount">—</span>
+        </div>
+        <div class="issues-list" id="issuesList"></div>
+      </div>
+    </div>
+
+    <footer>
+      Built with <a href="https://blood-lang.org/" target="_blank" rel="noreferrer">Blood</a> (early pre-alpha)
+    </footer>
+  </div>
+
+  <script type="module">
+    const SAMPLES = {
+      customers: {
+        name: "messy_customers.csv",
+        text: [
+          "id,name,age,email,signup_date,plan,active",
+          "1,Ada Lovelace,36,ada@analytical.io,2026-01-14,pro,true",
+          "2,Grace Hopper,41,grace@compiler.dev,2026-02-03,enterprise,true",
+          "2,Grace Hopper,41,grace@compiler.dev,2026-02-03,enterprise,true",
+          "3,Alan Turing,oops,alan@bletchley.org,2026-02-19,pro,yes",
+          "4,Margaret Hamilton,32,margaret@apollo,2026-03-08,team,true",
+          "5,Linus Torvalds,56,linus@kernel.org,not-a-date,pro,true",
+          "6,Barbara Liskov,39,,2026-04-01,free,false",
+          "7,Ken Thompson,44,ken@bell.com,2026-04-12,pro,true",
+          "8,Broken Row Missing Columns",
+          "",
+          "9,\"Knuth, Donald\",52,don@tex.edu,2026-05-02,team,true",
+          "10,  Katherine Johnson  ,38,katherine@nasa.gov,2026-05-21,enterprise,true",
+          "10,  Katherine Johnson  ,38,katherine@nasa.gov,2026-05-21,enterprise,true",
+          "11,Dennis Ritchie,41,dennis@unix.org,2026-06-05,pro,false",
+          "12,Radia Perlman,35,radia@net.io,2026-06-18,team,true",
+        ].join("\n") + "\n"
+      },
+      orders: {
+        name: "broken_orders.tsv",
+        text: [
+          "order_id\tcustomer\temail\tamount\tcreated_at\tpaid",
+          "1001\tAcme Co\tbilling@acme.io\t1299.50\t2026-10-01\ttrue",
+          "1002\t\"North, South Ltd\"\tops@ns.com\t450.00\t2026-10-02\ttrue",
+          "1002\t\"North, South Ltd\"\tops@ns.com\t450.00\t2026-10-02\ttrue",
+          "1003\tBeacon Labs\tfinance@beacon.dev\tTBD\t2026-10-03\tfalse",
+          "1004\tMissing Tab Row",
+          "1005\tOrbit Inc\tpay@orbit.app\t89.99\t2026-10-05\ttrue",
+          "",
+          "1006\tDelta Studio\tbad_email\t240.00\t2026-10-06\tfalse",
+          "1007\tNimbus\taccounts@nimbus.co\t3100.00\t2026-10-07\ttrue",
+        ].join("\n") + "\n"
+      },
+      events: {
+        name: "api_events.ndjson",
+        text: [
+          '{"ts":"2026-12-28T09:00:01Z","event":"signup","plan":"pro","ok":true}',
+          '{"ts":"2026-12-28T09:00:04Z","event":"checkout","amount":49,"ok":true}',
+          '{"ts":"2026-12-28T09:00:04Z","event":"checkout","amount":49,"ok":true}',
+          '{"ts":"2026-12-28T09:00:09Z","event":"webhook","status":502',
+          '{"ts":"2026-12-28T09:00:12Z","event":"login","ok":true}',
+          '',
+          '{"ts":"2026-12-28T09:00:18Z","event":"export","rows":12400,"ok":true}',
+          'not-even-json',
+        ].join("\n") + "\n"
+      }
+    };
+
+    const encoder = new TextEncoder();
+    const decoder = new TextDecoder();
+
+    const errBanner = document.getElementById("errBanner");
+    const wasmBadge = document.getElementById("wasmBadge");
+    const dropzone = document.getElementById("dropzone");
+    const fileInput = document.getElementById("fileInput");
+    const pickBtn = document.getElementById("pickBtn");
+    const dashboard = document.getElementById("dashboard");
+
+    const kpiScore = document.getElementById("kpiScore");
+    const scoreBar = document.getElementById("scoreBar");
+    const kpiFormat = document.getElementById("kpiFormat");
+    const kpiRows = document.getElementById("kpiRows");
+    const kpiRowsSub = document.getElementById("kpiRowsSub");
+    const kpiIssues = document.getElementById("kpiIssues");
+    const kpiIssuesSub = document.getElementById("kpiIssuesSub");
+    const kpiSpeed = document.getElementById("kpiSpeed");
+    const kpiSpeedSub = document.getElementById("kpiSpeedSub");
+
+    const fileNameBadge = document.getElementById("fileNameBadge");
+    const colSummary = document.getElementById("colSummary");
+    const colBody = document.getElementById("colBody");
+    const prevHead = document.getElementById("prevHead");
+    const prevBody = document.getElementById("prevBody");
+    const previewMeta = document.getElementById("previewMeta");
+    const searchInput = document.getElementById("searchInput");
+    const issuesOnly = document.getElementById("issuesOnly");
+    const issuesCard = document.getElementById("issuesCard");
+    const issuesCount = document.getElementById("issuesCount");
+    const issuesList = document.getElementById("issuesList");
+    const cleanDelta = document.getElementById("cleanDelta");
+    const downloadBtn = document.getElementById("downloadBtn");
+    const copyJsonBtn = document.getElementById("copyJsonBtn");
+
+    const optEmpty = document.getElementById("optEmpty");
+    const optMalformed = document.getElementById("optMalformed");
+    const optDedupe = document.getElementById("optDedupe");
+    const optTrim = document.getElementById("optTrim");
+    const optBadTypes = document.getElementById("optBadTypes");
+
+    let ex = null;
+    let currentName = "";
+    let currentBytes = null;
+    let currentReport = null;
+    let lastCleanBytes = null;
+
+    function fmtBytes(n) {
+      if (n < 1024) return `${n} B`;
+      if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+      return `${(n / (1024 * 1024)).toFixed(2)} MiB`;
+    }
+
+    function esc(s) {
+      return String(s).replace(/[&<>"']/g, (ch) => (
+        ch === "&" ? "&amp;" :
+        ch === "<" ? "&lt;" :
+        ch === ">" ? "&gt;" :
+        ch === '"' ? "&quot;" : "&#39;"
+      ));
+    }
+
+    function showErr(msg) {
+      errBanner.textContent = msg;
+      errBanner.classList.remove("hidden");
+    }
+
+    function clearErr() {
+      errBanner.classList.add("hidden");
+    }
+
+    async function loadWasm() {
+      let meta = null;
+      try {
+        const mr = await fetch("./wasm-meta.json", { cache: "no-store" });
+        if (mr.ok) meta = await mr.json();
+      } catch {}
+      const url = meta ? `./rowsift.wasm?v=${meta.rawBytes}-${meta.gzipBytes}` : "./rowsift.wasm";
+      const res = await fetch(url, { cache: "no-cache" });
+      if (!res.ok) throw new Error("rowsift.wasm not found — run ./build.sh first.");
+      const bytes = await res.arrayBuffer();
+      const { instance } = await WebAssembly.instantiate(bytes, {});
+      ex = instance.exports;
+      if (!ex.memory || !ex.blood_alloc || !ex.rowsift_analyze || !ex.rowsift_clean) {
+        throw new Error("rowsift.wasm is missing expected Blood exports.");
+      }
+      if (meta && meta.rawBytes === bytes.byteLength) {
+        wasmBadge.innerHTML = `wasm: <strong>${fmtBytes(meta.gzipBytes)} gz</strong> (${fmtBytes(meta.rawBytes)} raw)`;
+      } else {
+        wasmBadge.innerHTML = `wasm: <strong>${fmtBytes(bytes.byteLength)} raw</strong>`;
+      }
+    }
+
+    function withInputOut(bytes, outSize, fn) {
+      const inPtr = ex.blood_alloc(Math.max(1, bytes.byteLength), 1);
+      const outPtr = ex.blood_alloc(outSize, 1);
+      if (!inPtr || !outPtr) throw new Error("Out of Wasm memory for this file size.");
+      try {
+        new Uint8Array(ex.memory.buffer, inPtr, bytes.byteLength).set(bytes);
+        const written = fn(inPtr, bytes.byteLength, outPtr, outSize);
+        if (written === 0 && bytes.byteLength > 0) return null;
+        return new Uint8Array(ex.memory.buffer, outPtr, written).slice();
+      } finally {
+        ex.blood_free(inPtr, Math.max(1, bytes.byteLength));
+        ex.blood_free(outPtr, outSize);
+      }
+    }
+
+    function runAnalyze(name, bytes) {
+      clearErr();
+      currentName = name;
+      currentBytes = bytes;
+
+      const outCap = Math.min(4 * 1024 * 1024, Math.max(256 * 1024, bytes.byteLength * 2));
+      const t0 = performance.now();
+      const rawJson = withInputOut(bytes, outCap, (ip, il, op, ol) => ex.rowsift_analyze(ip, il, op, ol));
+      const elapsedMs = performance.now() - t0;
+
+      if (!rawJson) {
+        showErr("Could not fit analysis report in output buffer.");
+        return;
+      }
+
+      const report = JSON.parse(decoder.decode(rawJson));
+      currentReport = report;
+      dashboard.classList.remove("hidden");
+      fileNameBadge.textContent = `${name} · ${fmtBytes(bytes.byteLength)}`;
+
+      // KPIs
+      const sc = report.health_score;
+      kpiScore.textContent = `${sc}/100`;
+      scoreBar.style.width = `${sc}%`;
+      scoreBar.style.background = sc >= 85 ? "var(--ok)" : sc >= 60 ? "var(--warn)" : "var(--bad)";
+      kpiFormat.textContent = `Format: ${report.format.toUpperCase()} · ${report.columns} col${report.columns === 1 ? "" : "s"}`;
+
+      kpiRows.textContent = report.data_rows.toLocaleString();
+      kpiRowsSub.textContent = `${report.malformed_rows} malformed · ${report.duplicate_rows} dupes · ${report.empty_rows} blank`;
+
+      const totalIssues = report.missing_cells + report.invalid_cells;
+      kpiIssues.textContent = totalIssues.toLocaleString();
+      kpiIssuesSub.textContent = `${report.missing_cells} missing · ${report.invalid_cells} invalid type`;
+
+      const mbps = elapsedMs > 0 ? (bytes.byteLength / (1024 * 1024)) / (elapsedMs / 1000) : 0;
+      kpiSpeed.textContent = `${elapsedMs.toFixed(2)} ms`;
+      kpiSpeedSub.textContent = bytes.byteLength > 1024 ? `${mbps.toFixed(0)} MiB/s in Wasm` : "Instant";
+
+      // Column stats
+      colSummary.textContent = `${report.col_stats.length} column${report.col_stats.length === 1 ? "" : "s"} profiled`;
+      colBody.innerHTML = report.col_stats.map((col) => {
+        const denom = Math.max(1, col.non_empty + col.missing);
+        const pct = Math.round((col.non_empty / denom) * 100);
+        const range = col.has_min ? `${col.min} – ${col.max}` : "—";
+        const barCol = pct >= 95 ? "var(--ok)" : pct >= 75 ? "var(--warn)" : "var(--bad)";
+        return `
+          <tr>
+            <td class="mono">${esc(col.name)}</td>
+            <td><span class="pill pill-${esc(col.type)}">${esc(col.type)}</span></td>
+            <td>
+              <div style="display:flex;align-items:center;gap:6px;min-width:92px;">
+                <div class="bar-track" style="flex:1;margin:0;"><div class="bar-fill" style="width:${pct}%;background:${barCol};"></div></div>
+                <span class="mono" style="font-size:0.74rem;color:var(--muted);">${pct}%</span>
+              </div>
+            </td>
+            <td class="mono" style="color:${col.missing > 0 ? "#fcd34d" : "var(--muted)"};">${col.missing}</td>
+            <td class="mono" style="color:${col.invalid > 0 ? "#fca5a5" : "var(--muted)"};">${col.invalid}</td>
+            <td class="mono" style="color:var(--muted);">${esc(range)}</td>
+            <td class="mono" style="color:#fca5a5;">${col.sample_bad ? esc(col.sample_bad) : "—"}</td>
+          </tr>
+        `;
+      }).join("");
+
+      // Issues feed
+      if (report.issues.length === 0) {
+        issuesCard.classList.add("hidden");
+      } else {
+        issuesCard.classList.remove("hidden");
+        issuesCount.textContent = `Showing ${report.issues.length} issue${report.issues.length === 1 ? "" : "s"}`;
+        issuesList.innerHTML = report.issues.map((it) => `
+          <div class="issue-item">
+            <span class="issue-row">row ${it.row}</span>
+            <span class="issue-kind ${esc(it.kind)}">${esc(it.kind)}</span>
+            ${it.col ? `<span class="mono" style="color:var(--muted);font-size:0.74rem;">${esc(it.col)}</span>` : ""}
+            <span class="issue-detail">${esc(it.detail || "")}</span>
+          </div>
+        `).join("");
+      }
+
+      renderPreview();
+      updateCleanPreview();
+    }
+
+    function renderPreview() {
+      if (!currentReport) return;
+      const q = searchInput.value.trim().toLowerCase();
+      const onlyBad = issuesOnly.checked;
+
+      prevHead.innerHTML = `<tr><th>#</th>${currentReport.headers.map((h) => `<th>${esc(h)}</th>`).join("")}</tr>`;
+      const rows = currentReport.preview.filter((r) => {
+        const hasIssue = r.flag !== 0 || (r.bad_cols && r.bad_cols.length > 0);
+        if (onlyBad && !hasIssue) return false;
+        if (q && !r.cells.some((c) => c.toLowerCase().includes(q))) return false;
+        return true;
+      });
+
+      previewMeta.textContent = `(${rows.length} of ${currentReport.preview.length} sampled rows)`;
+      prevBody.innerHTML = rows.map((r) => {
+        const cls = r.flag === 1 ? "row-bad" : r.flag === 2 ? "row-dupe" : "";
+        const badSet = new Set(r.bad_cols || []);
+        const cells = r.cells.map((c, idx) => `<td class="${badSet.has(idx) ? "cell-bad" : ""}">${esc(c)}</td>`).join("");
+        return `<tr class="${cls}"><td class="mono" style="color:var(--muted);">${r.row}</td>${cells}</tr>`;
+      }).join("") || `<tr><td colspan="${currentReport.headers.length + 1}" style="text-align:center;color:var(--muted);padding:18px;">No matching rows</td></tr>`;
+    }
+
+    function currentFlags() {
+      let f = 0;
+      if (optEmpty.checked) f |= 1;
+      if (optMalformed.checked) f |= 2;
+      if (optDedupe.checked) f |= 4;
+      if (optTrim.checked) f |= 8;
+      if (optBadTypes.checked) f |= 16;
+      return f;
+    }
+
+    function updateCleanPreview() {
+      if (!ex || !currentBytes || !currentReport) return;
+      const outCap = Math.max(64 * 1024, currentBytes.byteLength * 2 + 1024);
+      const cleaned = withInputOut(currentBytes, outCap, (ip, il, op, ol) => ex.rowsift_clean(ip, il, op, ol, currentFlags()));
+      if (!cleaned) {
+        cleanDelta.textContent = "Cleaned output exceeded buffer cap.";
+        lastCleanBytes = null;
+        return;
+      }
+      lastCleanBytes = cleaned;
+      const outLines = cleaned.length > 0 ? decoder.decode(cleaned).split("\n").filter((l) => l.length > 0).length : 0;
+      const isNd = currentReport.format === "ndjson";
+      const dataRowsAfter = isNd ? outLines : Math.max(0, outLines - 1);
+      const removed = currentReport.data_rows - dataRowsAfter;
+      cleanDelta.innerHTML = `${currentReport.data_rows.toLocaleString()} → <strong>${dataRowsAfter.toLocaleString()}</strong> data rows (${removed >= 0 ? `-${removed}` : `+${-removed}`}) · ${fmtBytes(currentBytes.byteLength)} → <strong>${fmtBytes(cleaned.byteLength)}</strong>`;
+      downloadBtn.textContent = isNd ? "Download clean NDJSON" : "Download clean CSV";
+    }
+
+    pickBtn.addEventListener("click", () => fileInput.click());
+    dropzone.addEventListener("click", (e) => {
+      if (e.target === dropzone || e.target.tagName === "H2" || e.target.tagName === "P") fileInput.click();
+    });
+
+    fileInput.addEventListener("change", async () => {
+      const f = fileInput.files?.[0];
+      if (!f || !ex) return;
+      const buf = new Uint8Array(await f.arrayBuffer());
+      runAnalyze(f.name, buf);
+      fileInput.value = "";
+    });
+
+    dropzone.addEventListener("dragover", (e) => { e.preventDefault(); dropzone.classList.add("dragover"); });
+    dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+    dropzone.addEventListener("drop", async (e) => {
+      e.preventDefault();
+      dropzone.classList.remove("dragover");
+      const f = e.dataTransfer?.files?.[0];
+      if (!f || !ex) return;
+      const buf = new Uint8Array(await f.arrayBuffer());
+      runAnalyze(f.name, buf);
+    });
+
+    document.querySelectorAll("[data-sample]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (!ex) return;
+        const sample = SAMPLES[btn.dataset.sample];
+        runAnalyze(sample.name, encoder.encode(sample.text));
+      });
+    });
+
+    [optEmpty, optMalformed, optDedupe, optTrim, optBadTypes].forEach((el) => {
+      el.addEventListener("change", updateCleanPreview);
+    });
+
+    searchInput.addEventListener("input", renderPreview);
+    issuesOnly.addEventListener("change", renderPreview);
+
+    downloadBtn.addEventListener("click", () => {
+      if (!lastCleanBytes || !currentReport) return;
+      const isNd = currentReport.format === "ndjson";
+      const ext = isNd ? "ndjson" : "csv";
+      const mime = isNd ? "application/x-ndjson" : "text/csv;charset=utf-8";
+      const base = currentName.replace(/\.[^.]+$/, "") || "data";
+      const blob = new Blob([lastCleanBytes], { type: mime });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `${base}.clean.${ext}`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+    });
+
+    copyJsonBtn.addEventListener("click", async () => {
+      if (!currentReport) return;
+      await navigator.clipboard.writeText(JSON.stringify(currentReport, null, 2));
+      const prev = copyJsonBtn.textContent;
+      copyJsonBtn.textContent = "Copied!";
+      setTimeout(() => { copyJsonBtn.textContent = prev; }, 1400);
+    });
+
+    loadWasm()
+      .then(() => {
+        // Auto-load Messy Customers sample so first impression is immediately useful!
+        const sample = SAMPLES.customers;
+        runAnalyze(sample.name, encoder.encode(sample.text));
+      })
+      .catch((err) => {
+        wasmBadge.innerHTML = `wasm: <strong>missing</strong>`;
+        showErr(err.message);
+      });
+  </script>
+</body>
+</html>
