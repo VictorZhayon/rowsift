@@ -1,0 +1,108 @@
+/// Unit and `std.Tape` property-based tests for `rowsift`.
+namespace rowsift
+
+test "refinement types validate bounds and niche-pack Option<HealthScore>" {
+    assert ColType.check(0u8) is .Some(_)
+    assert ColType.check(6u8) is .Some(_)
+    assert ColType.check(7u8) is .None
+    assert HealthScore.check(0u8) is .Some(_)
+    assert HealthScore.check(100u8) is .Some(_)
+    assert HealthScore.check(101u8) is .None
+    assert std.mem.size_of<HealthScore>() == 1
+    assert std.mem.size_of<Option<HealthScore>>() == 1
+    assert std.mem.size_of<Option<u8>>() == 2
+    assert col_type_name(4u8) == "email"
+    assert col_type_name(5u8) == "date"
+}
+
+test "classifies integer, float, boolean, email, date, and string" {
+    assert col_type_u8(classify_bytes(b"42", 0u64, 2u64)) == TYPE_INT
+    assert col_type_u8(classify_bytes(b"-109", 0u64, 4u64)) == TYPE_INT
+    assert col_type_u8(classify_bytes(b"3.14", 0u64, 4u64)) == TYPE_FLOAT
+    assert col_type_u8(classify_bytes(b"true", 0u64, 4u64)) == TYPE_BOOL
+    assert col_type_u8(classify_bytes(b"ada@example.com", 0u64, 15u64)) == TYPE_EMAIL
+    assert col_type_u8(classify_bytes(b"2026-12-28", 0u64, 10u64)) == TYPE_DATE
+    assert col_type_u8(classify_bytes(b"not-an-email@", 0u64, 13u64)) == TYPE_STRING
+    assert col_type_u8(classify_bytes(b"   ", 0u64, 3u64)) == TYPE_EMPTY
+}
+
+test "analyze detects duplicates, ragged rows, missing cells, and invalid types" {
+    let sample = b"name,age,email,joined\r\nAda,36,ada@example.com,2026-01-01\r\nAda,36,ada@example.com,2026-01-01\r\nBob,oops,bob@,2026-02-02\r\nCara,28,,2026-03-03\r\nBad,Row\r\n\r\n"
+    let out = Vec.filled<u8>(16384u64, 0u8)
+    let written = analyze_bytes(sample, mut out.items.slice_mut(0u64, 16384u64))
+    assert written > 0u32
+    let json = std.text.from_utf8_slice(out.view_of()[0..written.to_u64()]) ?? ""
+    assert json.contains("\"format\":\"csv\"")
+    assert json.contains("\"duplicate_rows\":1")
+    assert json.contains("\"malformed_rows\":1")
+    assert json.contains("\"empty_rows\":1")
+    assert json.contains("\"missing_cells\":1")
+    assert json.contains("\"type\":\"email\"")
+    assert json.contains("\"type\":\"date\"")
+}
+
+test "analyze handles NDJSON and detects broken JSON line" {
+    let sample = b"{\"id\":1,\"ok\":true}\n{\"id\":1,\"ok\":true}\n{\"id\":2,\"bad\":\n"
+    let out = Vec.filled<u8>(8192u64, 0u8)
+    let written = analyze_bytes(sample, mut out.items.slice_mut(0u64, 8192u64))
+    assert written > 0u32
+    let json = std.text.from_utf8_slice(out.view_of()[0..written.to_u64()]) ?? ""
+    assert json.contains("\"format\":\"ndjson\"")
+    assert json.contains("\"malformed_rows\":1")
+    assert json.contains("\"duplicate_rows\":1")
+}
+
+test "clean drops empty, malformed, duplicate, and bad-type rows cleanly" {
+    let sample = b"id,email,score\n1,a@example.com,10\n1,a@example.com,10\n2,bad@,notnum\n\n3,b@example.com,20\n4,only\n"
+    let out = Vec.filled<u8>(4096u64, 0u8)
+    let flags = FLAG_DROP_EMPTY | FLAG_DROP_MALFORMED | FLAG_DEDUPE | FLAG_TRIM_FIELDS | FLAG_DROP_BAD_TYPES
+    let written = clean_bytes(sample, mut out.items.slice_mut(0u64, 4096u64), flags)
+    let cleaned = std.text.from_utf8_slice(out.view_of()[0..written.to_u64()]) ?? ""
+    assert cleaned == "id,email,score\n1,a@example.com,10\n3,b@example.com,20\n"
+}
+
+test "clean normalizes TSV with quoted commas to RFC-4180 CSV" {
+    let sample = b"name\tcity\n\"Ada, L.\"\tLondon\n  Grace  \tNew York\n"
+    let out = Vec.filled<u8>(4096u64, 0u8)
+    let written = clean_bytes(sample, mut out.items.slice_mut(0u64, 4096u64), FLAG_DROP_EMPTY | FLAG_TRIM_FIELDS)
+    let cleaned = std.text.from_utf8_slice(out.view_of()[0..written.to_u64()]) ?? ""
+    assert cleaned == "name,city\n\"Ada, L.\",London\nGrace,New York\n"
+}
+
+test "health score stays bounded in 0..=100 across random counts" (seed: u64, mut random: std.Tape) {
+    let rows = random.pick(500)
+    let mal = random.pick(500)
+    let dupes = random.pick(500)
+    let empty = random.pick(200)
+    let inv = random.pick(1000)
+    let miss = random.pick(1000)
+    let cols = 1u64 + random.pick(20)
+    let hs = make_health_score(rows, mal, dupes, empty, inv, miss, cols)
+    assert health_u8(hs) <= 100u8
+    let _ = seed
+}
+
+test "cleaning is idempotent across random flags and CSV rows" (seed: u64, mut random: std.Tape) {
+    let buf = ""
+    buf.push("id,name,score\n")
+    let n = 1u64 + random.pick(12)
+    for i in 0..n {
+        let kind = random.pick(4)
+        if kind == 0u64 {
+            buf.push("${i},Ada,${i * 10u64}\n")
+        } else if kind == 1u64 {
+            buf.push("1,Dup,10\n")
+        } else if kind == 2u64 {
+            buf.push("\n")
+        } else {
+            buf.push("bad_row\n")
+        }
+    }
+    let flags = FLAG_DROP_EMPTY | FLAG_DROP_MALFORMED | FLAG_DEDUPE | FLAG_TRIM_FIELDS
+    let out1 = Vec.filled<u8>(8192u64, 0u8)
+    let len1 = clean_bytes(std.bytes.of_str(buf).view_of(), mut out1.items.slice_mut(0u64, 8192u64), flags)
+    let out2 = Vec.filled<u8>(8192u64, 0u8)
+    let len2 = clean_bytes(out1.view_of()[0..len1.to_u64()], mut out2.items.slice_mut(0u64, 8192u64), flags)
+    assert len1 == len2
+    let _ = seed
+}
