@@ -1,0 +1,98 @@
+name: Build rowsift.wasm
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: build-rowsift-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-wasm:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Clang & wasm-ld
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang lld
+
+      - name: Cache Blood toolchain
+        id: blood-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.blood
+          key: blood-linux-x86_64-v0.0.26
+
+      - name: Install Blood compiler
+        if: steps.blood-cache.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for attempt in 1 2 3; do
+            if curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh && sh install.sh; then
+              rm -f install.sh
+              break
+            fi
+            rm -f install.sh
+            sleep 5
+          done
+          test -x "$HOME/.blood/bin/blood"
+
+      - name: Add Blood to PATH
+        run: echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Check, test, and compile rowsift.wasm
+        shell: bash
+        run: |
+          set +e
+          chmod +x ./build.sh
+          {
+            blood --version
+            wasm-ld --version | head -n 1
+            ./build.sh
+          } > /tmp/build.log 2>&1
+          rc=$?
+          cat /tmp/build.log
+          exit "$rc"
+
+      - name: Save failure log to ci-log branch
+        if: failure() && github.event_name != 'pull_request'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan ci-log
+          git rm -rf . >/dev/null 2>&1 || true
+          cp /tmp/build.log build.log
+          git add build.log
+          git commit -m "ci: build log"
+          git push -f origin ci-log
+
+      - name: Upload rowsift.wasm artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rowsift-wasm
+          if-no-files-found: error
+          path: |
+            rowsift.wasm
+            wasm-meta.json
+
+      - name: Commit compiled rowsift.wasm (on main)
+        if: success() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add rowsift.wasm wasm-meta.json
+          if ! git diff --cached --quiet; then
+            git commit -m "build: update compiled rowsift.wasm and size metadata"
+            git push origin main
+          fi
