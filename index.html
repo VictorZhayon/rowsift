@@ -451,6 +451,145 @@
       font-weight: 600;
     }
 
+    .dedupe-select-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 2px 2px 2px 9px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: var(--bg);
+      font-size: 0.74rem;
+      color: var(--muted);
+      transition: opacity 140ms ease, border-color 140ms ease;
+    }
+
+    .dedupe-select-wrap.disabled {
+      opacity: 0.42;
+      pointer-events: none;
+    }
+
+    .dedupe-select-wrap select {
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      color: var(--text);
+      background: var(--surface-elevated);
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 3px 22px 3px 8px;
+      outline: none;
+      cursor: pointer;
+      appearance: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%239ca3af' stroke-width='1.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 8px center;
+      max-width: 150px;
+    }
+
+    .dedupe-select-wrap select:hover { border-color: var(--line-strong); }
+
+    .schema-menu-wrap {
+      position: relative;
+      display: inline-flex;
+    }
+
+    .schema-menu {
+      position: absolute;
+      right: 0;
+      bottom: calc(100% + 6px);
+      z-index: 30;
+      min-width: 210px;
+      background: #171a22;
+      border: 1px solid var(--line-strong);
+      border-radius: 10px;
+      padding: 5px;
+      box-shadow: var(--shadow-lg);
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .schema-menu.open-down {
+      bottom: auto;
+      top: calc(100% + 6px);
+    }
+
+    .schema-item {
+      width: 100%;
+      justify-content: space-between;
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 7px;
+      padding: 7px 10px;
+      font-size: 0.78rem;
+      font-weight: 500;
+      color: var(--text-soft);
+      text-align: left;
+    }
+
+    .schema-item:hover {
+      background: var(--surface-hover);
+      border-color: transparent;
+      color: var(--text);
+    }
+
+    .schema-item span.hint {
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      color: var(--muted);
+    }
+
+    .col-keep-check {
+      width: 15px;
+      height: 15px;
+      accent-color: var(--ok);
+      cursor: pointer;
+      vertical-align: middle;
+    }
+
+    tr.col-dropped td {
+      opacity: 0.42;
+    }
+
+    th.col-dropped, td.col-dropped {
+      opacity: 0.34;
+    }
+
+    .signal-list {
+      display: inline-flex;
+      flex-wrap: nowrap;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .sig-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 6px;
+      border-radius: 5px;
+      font-family: var(--font-mono);
+      font-size: 0.69rem;
+      font-weight: 500;
+      background: var(--warn-soft);
+      color: #fcd34d;
+      white-space: nowrap;
+    }
+
+    .sig-pill.ws {
+      background: var(--info-soft);
+      color: #93c5fd;
+    }
+
+    .sig-pill.neg {
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--text-soft);
+    }
+
+    .sig-pill.date {
+      background: var(--accent-soft);
+      color: #fca5a5;
+    }
+
     /* ── Main Tabbed Workspace ── */
     .workspace {
       background: var(--surface);
@@ -943,11 +1082,29 @@
             <span class="check-dot"><svg viewBox="0 0 12 12"><polyline points="2 6.5 4.8 9.2 10 3"/></svg></span>
             Drop invalid types
           </label>
+          <span class="dedupe-select-wrap" id="dedupeKeyWrap" title="Choose whether to deduplicate by the full row or a specific key column">
+            <span>Key</span>
+            <select id="dedupeKey" aria-label="Deduplicate key column">
+              <option value="-1">Full row</option>
+            </select>
+          </span>
         </div>
 
         <div class="export-group">
           <span class="delta-readout" id="cleanDelta">—</span>
-          <button type="button" id="copyJsonBtn">Copy JSON</button>
+          <div class="schema-menu-wrap" id="schemaWrap">
+            <button type="button" id="schemaBtn" aria-haspopup="menu" aria-expanded="false">
+              Schema
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:12px;height:12px;"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+            <div class="schema-menu open-down hidden" id="schemaMenu" role="menu">
+              <button type="button" class="schema-item" role="menuitem" data-schema="sql">SQL CREATE TABLE <span class="hint">.sql</span></button>
+              <button type="button" class="schema-item" role="menuitem" data-schema="ts">TypeScript interface <span class="hint">.ts</span></button>
+              <button type="button" class="schema-item" role="menuitem" data-schema="jsonschema">JSON Schema <span class="hint">2020-12</span></button>
+              <button type="button" class="schema-item" role="menuitem" data-schema="report">JSON report <span class="hint">stats</span></button>
+            </div>
+          </div>
+          <button type="button" id="exportJsonBtn">Export JSON</button>
           <button type="button" class="primary" id="downloadBtn">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
             Export CSV
@@ -996,12 +1153,14 @@
             <table>
               <thead>
                 <tr>
+                  <th style="width:48px;">Keep</th>
                   <th>Column</th>
                   <th>Type</th>
                   <th>Completeness</th>
                   <th>Missing</th>
                   <th>Invalid</th>
                   <th>Range</th>
+                  <th>Signals</th>
                   <th>Sample bad</th>
                 </tr>
               </thead>
@@ -1033,7 +1192,7 @@
         "2,Grace Hopper,41,grace@compiler.dev,2026-02-03,enterprise,true",
         "2,Grace Hopper,41,grace@compiler.dev,2026-02-03,enterprise,true",
         "3,Alan Turing,oops,alan@bletchley.org,2026-02-19,pro,yes",
-        "4,Margaret Hamilton,32,margaret@apollo,2026-03-08,team,true",
+        "4,Margaret Hamilton,32,margaret@apollo,03/08/2026,team,true",
         "5,Linus Torvalds,56,linus@kernel.org,not-a-date,pro,true",
         "6,Barbara Liskov,39,,2026-04-01,free,false",
         "7,Ken Thompson,44,ken@bell.com,2026-04-12,pro,true",
@@ -1044,6 +1203,7 @@
         "10,  Katherine Johnson  ,38,katherine@nasa.gov,2026-05-21,enterprise,true",
         "11,Dennis Ritchie,41,dennis@unix.org,2026-06-05,pro,false",
         "12,Radia Perlman,35,radia@net.io,2026-06-18,team,true",
+        "13,Grace H.,42,grace@compiler.dev,2026-07-01,enterprise,true",
       ].join("\n") + "\n"
     };
 
@@ -1071,7 +1231,12 @@
     const kpiSpeedSub = $("kpiSpeedSub");
     const cleanDelta = $("cleanDelta");
     const downloadBtn = $("downloadBtn");
-    const copyJsonBtn = $("copyJsonBtn");
+    const exportJsonBtn = $("exportJsonBtn");
+    const schemaWrap = $("schemaWrap");
+    const schemaBtn = $("schemaBtn");
+    const schemaMenu = $("schemaMenu");
+    const dedupeKeyWrap = $("dedupeKeyWrap");
+    const dedupeKey = $("dedupeKey");
     const previewBadge = $("previewBadge");
     const columnsBadge = $("columnsBadge");
     const issuesBadge = $("issuesBadge");
@@ -1090,11 +1255,17 @@
     const optTrim = $("optTrim");
     const optBadTypes = $("optBadTypes");
 
-    let ex = null;
+    let worker = null;
+    let workerReady = false;
+    let nextReqId = 1;
+    const pending = new Map();
+
     let currentName = "";
-    let currentBytes = null;
+    let currentByteLen = 0;
     let currentReport = null;
+    let keepCols = [];
     let lastCleanBytes = null;
+    let cleanSeq = 0;
     let toastTimer = null;
 
     function fmtBytes(n) {
@@ -1116,7 +1287,7 @@
       toast.textContent = msg;
       toast.classList.add("show");
       clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => toast.classList.remove("show"), 1800);
+      toastTimer = setTimeout(() => toast.classList.remove("show"), 1900);
     }
 
     function showErr(msg) {
@@ -1128,42 +1299,37 @@
       errBanner.classList.add("hidden");
     }
 
-    async function loadWasm() {
-      let meta = null;
-      try {
-        const mr = await fetch("./wasm-meta.json", { cache: "no-store" });
-        if (mr.ok) meta = await mr.json();
-      } catch {}
-      const url = meta ? `./rowsift.wasm?v=${meta.rawBytes}-${meta.gzipBytes}` : "./rowsift.wasm";
-      const res = await fetch(url, { cache: "no-cache" });
-      if (!res.ok) throw new Error("rowsift.wasm not found — run ./build.sh first.");
-      const bytes = await res.arrayBuffer();
-      const { instance } = await WebAssembly.instantiate(bytes, {});
-      ex = instance.exports;
-      if (!ex.memory || !ex.blood_alloc || !ex.rowsift_analyze || !ex.rowsift_clean) {
-        throw new Error("rowsift.wasm is missing expected exports.");
-      }
-      if (meta && meta.rawBytes === bytes.byteLength) {
-        wasmMeta.textContent = `${fmtBytes(meta.gzipBytes)} gz`;
-        wasmMeta.title = `${fmtBytes(meta.rawBytes)} raw WebAssembly`;
-      } else {
-        wasmMeta.textContent = `${fmtBytes(bytes.byteLength)}`;
-      }
+    function initWorker() {
+      worker = new Worker("./worker.js", { type: "module" });
+      worker.addEventListener("message", (ev) => {
+        const msg = ev.data || {};
+        const entry = pending.get(msg.id);
+        if (!entry) return;
+        pending.delete(msg.id);
+        if (msg.ok) entry.resolve(msg);
+        else entry.reject(new Error(msg.error || "Worker error"));
+      });
+      worker.addEventListener("error", (ev) => {
+        showErr(ev.message || "Web Worker crashed.");
+      });
+      return callWorker("init");
     }
 
-    function withInputOut(bytes, outSize, fn) {
-      const inPtr = ex.blood_alloc(Math.max(1, bytes.byteLength), 1);
-      const outPtr = ex.blood_alloc(outSize, 1);
-      if (!inPtr || !outPtr) throw new Error("Out of WebAssembly memory for this file size.");
-      try {
-        new Uint8Array(ex.memory.buffer, inPtr, bytes.byteLength).set(bytes);
-        const written = fn(inPtr, bytes.byteLength, outPtr, outSize);
-        if (written === 0 && bytes.byteLength > 0) return null;
-        return new Uint8Array(ex.memory.buffer, outPtr, written).slice();
-      } finally {
-        ex.blood_free(inPtr, Math.max(1, bytes.byteLength));
-        ex.blood_free(outPtr, outSize);
-      }
+    function callWorker(type, payload = {}, transfer = []) {
+      const id = nextReqId++;
+      return new Promise((resolve, reject) => {
+        pending.set(id, { resolve, reject });
+        worker.postMessage({ id, type, ...payload }, transfer);
+      });
+    }
+
+    function triggerDownload(bytes, filename, mime) {
+      const blob = new Blob([bytes], { type: mime });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = filename;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1500);
     }
 
     function setTab(tab) {
@@ -1178,26 +1344,177 @@
       previewTools.classList.toggle("hidden", tab !== "preview");
     }
 
-    function runAnalyze(name, bytes, isSample = false) {
+    function syncDedupeState() {
+      const isNd = currentReport && currentReport.format === "ndjson";
+      dedupeKeyWrap.classList.toggle("disabled", !optDedupe.checked || !!isNd);
+    }
+
+    function activeCols() {
+      if (!currentReport) return [];
+      return currentReport.col_stats.filter((_, i) => keepCols[i] !== 0);
+    }
+
+    function tableBaseName() {
+      const raw = (currentName || "dataset").replace(/\.[^.]+$/, "");
+      return raw.replace(/[^a-zA-Z0-9_]+/g, "_").replace(/^_+|_+$/g, "").toLowerCase() || "dataset";
+    }
+
+    function pascalName(name) {
+      return name
+        .split(/[^a-zA-Z0-9]+/)
+        .filter(Boolean)
+        .map((p) => p[0].toUpperCase() + p.slice(1))
+        .join("") || "Row";
+    }
+
+    function buildSqlSchema() {
+      const tbl = tableBaseName();
+      const cols = activeCols().map((c) => {
+        const sqlName = '"' + String(c.name).replace(/"/g, '""') + '"';
+        const sqlType =
+          c.type === "integer" ? "BIGINT" :
+          c.type === "float" ? "DOUBLE PRECISION" :
+          c.type === "boolean" ? "BOOLEAN" :
+          c.type === "date" ? "DATE" : "TEXT";
+        const notNull = c.missing === 0 ? " NOT NULL" : "";
+        return `  ${sqlName} ${sqlType}${notNull}`;
+      });
+      return `CREATE TABLE ${tbl} (\n${cols.join(",\n")}\n);\n`;
+    }
+
+    function buildTsSchema() {
+      const iface = pascalName(tableBaseName()) + "Row";
+      const lines = activeCols().map((c) => {
+        const key = /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(c.name) ? c.name : JSON.stringify(c.name);
+        const tsType =
+          c.type === "integer" || c.type === "float" ? "number" :
+          c.type === "boolean" ? "boolean" : "string";
+        const nullable = c.missing > 0 ? " | null" : "";
+        return `  ${key}: ${tsType}${nullable};`;
+      });
+      return `export interface ${iface} {\n${lines.join("\n")}\n}\n`;
+    }
+
+    function buildJsonSchema() {
+      const properties = {};
+      const required = [];
+      for (const c of activeCols()) {
+        const prop = {};
+        if (c.type === "integer") {
+          prop.type = c.missing > 0 ? ["integer", "null"] : "integer";
+          if (c.has_min) {
+            prop.minimum = c.min;
+            prop.maximum = c.max;
+          }
+        } else if (c.type === "float") {
+          prop.type = c.missing > 0 ? ["number", "null"] : "number";
+        } else if (c.type === "boolean") {
+          prop.type = c.missing > 0 ? ["boolean", "null"] : "boolean";
+        } else if (c.type === "email") {
+          prop.type = c.missing > 0 ? ["string", "null"] : "string";
+          prop.format = "email";
+        } else if (c.type === "date") {
+          prop.type = c.missing > 0 ? ["string", "null"] : "string";
+          prop.format = "date";
+        } else {
+          prop.type = c.missing > 0 ? ["string", "null"] : "string";
+        }
+        properties[c.name] = prop;
+        if (c.missing === 0) required.push(c.name);
+      }
+      return JSON.stringify({
+        $schema: "https://json-schema.org/draft/2020-12/schema",
+        title: pascalName(tableBaseName()) + "Row",
+        type: "object",
+        additionalProperties: false,
+        properties,
+        ...(required.length ? { required } : {}),
+      }, null, 2) + "\n";
+    }
+
+    function renderColumns() {
+      if (!currentReport) return;
+      const keptCount = keepCols.reduce((a, b) => a + (b ? 1 : 0), 0);
+      colBody.innerHTML = currentReport.col_stats.map((col, idx) => {
+        const kept = keepCols[idx] !== 0;
+        const disableUncheck = kept && keptCount <= 1;
+        const denom = Math.max(1, col.non_empty + col.missing);
+        const pct = Math.round((col.non_empty / denom) * 100);
+        const barCol = pct >= 95 ? "var(--ok)" : pct >= 75 ? "var(--warn)" : "var(--accent)";
+        const range = col.has_min ? `${col.min} – ${col.max}` : "—";
+
+        const sigs = [];
+        if (col.mixed_dates) sigs.push(`<span class="sig-pill date">mixed dates</span>`);
+        if (col.whitespace > 0) sigs.push(`<span class="sig-pill ws">${col.whitespace} ws</span>`);
+        if (col.negatives > 0) sigs.push(`<span class="sig-pill neg">${col.negatives} neg</span>`);
+        const sigHtml = sigs.length ? `<div class="signal-list">${sigs.join("")}</div>` : `<span class="mono" style="color:var(--muted);">—</span>`;
+
+        return `
+          <tr class="${kept ? "" : "col-dropped"}">
+            <td><input type="checkbox" class="col-keep-check" data-col="${idx}" ${kept ? "checked" : ""} ${disableUncheck ? "disabled title=\"Keep at least one column\"" : `aria-label="Keep column ${esc(col.name)}"`} /></td>
+            <td class="mono" style="color:var(--text);font-weight:500;">${esc(col.name)}</td>
+            <td><span class="type-pill type-${esc(col.type)}">${esc(col.type)}</span></td>
+            <td>
+              <div class="meter">
+                <div class="meter-track"><div class="meter-fill" style="width:${pct}%;background:${barCol};"></div></div>
+                <span class="mono" style="font-size:0.73rem;color:var(--muted);width:32px;text-align:right;">${pct}%</span>
+              </div>
+            </td>
+            <td class="mono" style="color:${col.missing > 0 ? "var(--warn)" : "var(--muted)"};">${col.missing}</td>
+            <td class="mono" style="color:${col.invalid > 0 ? "#fca5a5" : "var(--muted)"};">${col.invalid}</td>
+            <td class="mono" style="color:var(--muted);">${esc(range)}</td>
+            <td>${sigHtml}</td>
+            <td>${col.sample_bad ? `<span class="bad-val">${esc(col.sample_bad)}</span>` : `<span class="mono" style="color:var(--muted);">—</span>`}</td>
+          </tr>
+        `;
+      }).join("");
+
+      colBody.querySelectorAll(".col-keep-check").forEach((chk) => {
+        chk.addEventListener("change", () => {
+          const i = Number(chk.dataset.col);
+          keepCols[i] = chk.checked ? 1 : 0;
+          renderColumns();
+          renderPreview();
+          updateCleanPreview();
+        });
+      });
+    }
+
+    async function runAnalyze(name, bytes, isSample = false) {
+      if (!workerReady) return;
       clearErr();
       currentName = name;
-      currentBytes = bytes;
+      currentByteLen = bytes.byteLength;
       sampleBtn.classList.toggle("hidden", isSample);
+      fileNameEl.innerHTML = `${esc(name)} <span class="sep">·</span> ${fmtBytes(currentByteLen)}`;
 
-      const outCap = Math.min(4 * 1024 * 1024, Math.max(256 * 1024, bytes.byteLength * 2));
-      const t0 = performance.now();
-      const rawJson = withInputOut(bytes, outCap, (ip, il, op, ol) => ex.rowsift_analyze(ip, il, op, ol));
-      const elapsedMs = performance.now() - t0;
+      const slowTimer = setTimeout(() => {
+        kpiSpeedSub.textContent = "working in worker…";
+      }, 120);
 
-      if (!rawJson) {
-        showErr("Could not fit analysis report in output buffer.");
+      let res;
+      try {
+        // Transfer bytes directly to worker (zero-copy for large uploads).
+        const transferBuf = bytes.buffer;
+        res = await callWorker("analyze", { bytes }, [transferBuf]);
+      } catch (err) {
+        clearTimeout(slowTimer);
+        showErr(err.message);
         return;
       }
+      clearTimeout(slowTimer);
 
-      const report = JSON.parse(decoder.decode(rawJson));
+      const report = JSON.parse(decoder.decode(res.jsonBytes));
+      const elapsedMs = res.elapsedMs;
       currentReport = report;
+      keepCols = report.col_stats.map(() => 1);
       dashboard.classList.remove("hidden");
-      fileNameEl.innerHTML = `${esc(name)} <span class="sep">·</span> ${fmtBytes(bytes.byteLength)}`;
+
+      // Populate dedupe key selector
+      dedupeKey.innerHTML = `<option value="-1">Full row</option>` +
+        report.headers.map((h, i) => `<option value="${i}">${esc(h)}</option>`).join("");
+      dedupeKey.value = "-1";
+      syncDedupeState();
 
       // Radial health gauge
       const sc = report.health_score;
@@ -1214,40 +1531,21 @@
       kpiIssues.textContent = totalIssues.toLocaleString();
       kpiIssuesSub.textContent = `${report.missing_cells} missing · ${report.invalid_cells} invalid type`;
 
-      const mbps = elapsedMs > 0 ? (bytes.byteLength / (1024 * 1024)) / (elapsedMs / 1000) : 0;
+      const passes = report.passes || 1;
+      const mbps = elapsedMs > 0 ? (currentByteLen / (1024 * 1024)) / (elapsedMs / 1000) : 0;
       kpiSpeed.textContent = `${elapsedMs.toFixed(2)} ms`;
-      kpiSpeedSub.textContent = bytes.byteLength > 4096 ? `${mbps.toFixed(0)} MiB/s · local` : "100% local";
+      kpiSpeedSub.textContent = currentByteLen > 4096
+        ? `${passes}-pass · ${mbps.toFixed(0)} MiB/s`
+        : `${passes}-pass · 100% local`;
 
       // Badges
       previewBadge.textContent = String(report.preview.length);
       columnsBadge.textContent = String(report.col_stats.length);
       issuesBadge.textContent = String(report.issues.length);
 
-      // Column Health
-      colBody.innerHTML = report.col_stats.map((col) => {
-        const denom = Math.max(1, col.non_empty + col.missing);
-        const pct = Math.round((col.non_empty / denom) * 100);
-        const barCol = pct >= 95 ? "var(--ok)" : pct >= 75 ? "var(--warn)" : "var(--accent)";
-        const range = col.has_min ? `${col.min} – ${col.max}` : "—";
-        return `
-          <tr>
-            <td class="mono" style="color:var(--text);font-weight:500;">${esc(col.name)}</td>
-            <td><span class="type-pill type-${esc(col.type)}">${esc(col.type)}</span></td>
-            <td>
-              <div class="meter">
-                <div class="meter-track"><div class="meter-fill" style="width:${pct}%;background:${barCol};"></div></div>
-                <span class="mono" style="font-size:0.73rem;color:var(--muted);width:32px;text-align:right;">${pct}%</span>
-              </div>
-            </td>
-            <td class="mono" style="color:${col.missing > 0 ? "var(--warn)" : "var(--muted)"};">${col.missing}</td>
-            <td class="mono" style="color:${col.invalid > 0 ? "#fca5a5" : "var(--muted)"};">${col.invalid}</td>
-            <td class="mono" style="color:var(--muted);">${esc(range)}</td>
-            <td>${col.sample_bad ? `<span class="bad-val">${esc(col.sample_bad)}</span>` : `<span class="mono" style="color:var(--muted);">—</span>`}</td>
-          </tr>
-        `;
-      }).join("");
+      // Column Health + Issues + Preview
+      renderColumns();
 
-      // Issues feed
       if (report.issues.length === 0) {
         issuesList.innerHTML = `<div class="empty-state">No structural, duplicate, or type issues detected.</div>`;
       } else {
@@ -1271,7 +1569,7 @@
       const q = searchInput.value.trim().toLowerCase();
       const onlyBad = issuesOnly.checked;
 
-      prevHead.innerHTML = `<tr><th>#</th>${currentReport.headers.map((h) => `<th>${esc(h)}</th>`).join("")}</tr>`;
+      prevHead.innerHTML = `<tr><th>#</th>${currentReport.headers.map((h, idx) => `<th class="${keepCols[idx] === 0 ? "col-dropped" : ""}">${esc(h)}</th>`).join("")}</tr>`;
       const rows = currentReport.preview.filter((r) => {
         const hasIssue = r.flag !== 0 || (r.bad_cols && r.bad_cols.length > 0);
         if (onlyBad && !hasIssue) return false;
@@ -1283,9 +1581,10 @@
         const cls = r.flag === 1 ? "row-bad" : r.flag === 2 ? "row-dupe" : "";
         const badSet = new Set(r.bad_cols || []);
         const cells = r.cells.map((c, idx) => {
-          if (badSet.has(idx)) return `<td><span class="bad-val">${esc(c)}</span></td>`;
-          if (c === "") return `<td><span class="empty-val">empty</span></td>`;
-          return `<td>${esc(c)}</td>`;
+          const dropCls = keepCols[idx] === 0 ? ` class="col-dropped"` : "";
+          if (badSet.has(idx)) return `<td${dropCls}><span class="bad-val">${esc(c)}</span></td>`;
+          if (c === "") return `<td${dropCls}><span class="empty-val">empty</span></td>`;
+          return `<td${dropCls}>${esc(c)}</td>`;
         }).join("");
         const title = r.flag === 1 ? "Malformed row" : r.flag === 2 ? "Duplicate row" : "";
         return `<tr class="${cls}"${title ? ` title="${title}"` : ""}><td class="row-num"><span class="row-indicator"></span>${r.row}</td>${cells}</tr>`;
@@ -1302,28 +1601,44 @@
       return f;
     }
 
-    function updateCleanPreview() {
-      if (!ex || !currentBytes || !currentReport) return;
-      const outCap = Math.max(64 * 1024, currentBytes.byteLength * 2 + 1024);
-      const cleaned = withInputOut(currentBytes, outCap, (ip, il, op, ol) => ex.rowsift_clean(ip, il, op, ol, currentFlags()));
-      if (!cleaned) {
-        cleanDelta.textContent = "Buffer limit reached";
+    function currentKeyCol() {
+      return optDedupe.checked ? Number(dedupeKey.value) : -1;
+    }
+
+    async function updateCleanPreview() {
+      if (!workerReady || !currentReport) return;
+      const seq = ++cleanSeq;
+      try {
+        const res = await callWorker("clean", {
+          flags: currentFlags(),
+          keyCol: currentKeyCol(),
+          keepCols: keepCols.slice(),
+        });
+        if (seq !== cleanSeq) return;
+        lastCleanBytes = res.bytes;
+        const isNd = currentReport.format === "ndjson";
+        const afterRows = isNd ? res.nonEmptyLines : Math.max(0, res.nonEmptyLines - 1);
+        const removed = currentReport.data_rows - afterRows;
+        const keptCount = keepCols.reduce((a, b) => a + (b ? 1 : 0), 0);
+        const colNote = (!isNd && keptCount < currentReport.columns) ? ` · ${keptCount}/${currentReport.columns} cols` : "";
+        cleanDelta.innerHTML = `${currentReport.data_rows.toLocaleString()} → <strong>${afterRows.toLocaleString()} rows</strong> (${removed > 0 ? `-${removed}` : "0"})${colNote} · ${fmtBytes(res.bytes.byteLength)}`;
+        downloadBtn.lastChild.textContent = isNd ? " Export NDJSON" : " Export CSV";
+      } catch (err) {
+        if (seq !== cleanSeq) return;
+        cleanDelta.textContent = err.message;
         lastCleanBytes = null;
-        return;
       }
-      lastCleanBytes = cleaned;
-      const outLines = cleaned.length > 0 ? decoder.decode(cleaned).split("\n").filter((l) => l.length > 0).length : 0;
-      const isNd = currentReport.format === "ndjson";
-      const afterRows = isNd ? outLines : Math.max(0, outLines - 1);
-      const removed = currentReport.data_rows - afterRows;
-      cleanDelta.innerHTML = `${currentReport.data_rows.toLocaleString()} → <strong>${afterRows.toLocaleString()} rows</strong> (${removed > 0 ? `-${removed}` : "0"}) · ${fmtBytes(cleaned.byteLength)}`;
-      downloadBtn.lastChild.textContent = isNd ? " Export NDJSON" : " Export CSV";
     }
 
     async function handleFile(f) {
-      if (!f || !ex) return;
+      if (!f || !workerReady) return;
       const buf = new Uint8Array(await f.arrayBuffer());
       runAnalyze(f.name, buf, false);
+    }
+
+    function closeSchemaMenu() {
+      schemaMenu.classList.add("hidden");
+      schemaBtn.setAttribute("aria-expanded", "false");
     }
 
     // Events
@@ -1334,7 +1649,7 @@
     });
 
     sampleBtn.addEventListener("click", () => {
-      if (!ex) return;
+      if (!workerReady) return;
       runAnalyze(SAMPLE.name, encoder.encode(SAMPLE.text), true);
     });
 
@@ -1361,9 +1676,13 @@
     });
 
     [optEmpty, optMalformed, optDedupe, optTrim, optBadTypes].forEach((el) => {
-      el.addEventListener("change", updateCleanPreview);
+      el.addEventListener("change", () => {
+        syncDedupeState();
+        updateCleanPreview();
+      });
     });
 
+    dedupeKey.addEventListener("change", updateCleanPreview);
     searchInput.addEventListener("input", renderPreview);
     issuesOnly.addEventListener("change", renderPreview);
 
@@ -1373,23 +1692,70 @@
       const ext = isNd ? "ndjson" : "csv";
       const mime = isNd ? "application/x-ndjson" : "text/csv;charset=utf-8";
       const base = currentName.replace(/\.[^.]+$/, "") || "data";
-      const blob = new Blob([lastCleanBytes], { type: mime });
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = `${base}.clean.${ext}`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+      triggerDownload(lastCleanBytes, `${base}.clean.${ext}`, mime);
       showToast(`Exported ${base}.clean.${ext}`);
     });
 
-    copyJsonBtn.addEventListener("click", async () => {
-      if (!currentReport) return;
-      await navigator.clipboard.writeText(JSON.stringify(currentReport, null, 2));
-      showToast("Copied JSON report");
+    exportJsonBtn.addEventListener("click", async () => {
+      if (!workerReady || !currentReport) return;
+      try {
+        const res = await callWorker("to_json", {
+          flags: currentFlags(),
+          keyCol: currentKeyCol(),
+          keepCols: keepCols.slice(),
+        });
+        const base = currentName.replace(/\.[^.]+$/, "") || "data";
+        triggerDownload(res.bytes, `${base}.clean.json`, "application/json;charset=utf-8");
+        showToast(`Exported ${base}.clean.json (${fmtBytes(res.bytes.byteLength)})`);
+      } catch (err) {
+        showErr(err.message);
+      }
     });
 
-    loadWasm()
-      .then(() => {
+    schemaBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const willOpen = schemaMenu.classList.contains("hidden");
+      schemaMenu.classList.toggle("hidden", !willOpen);
+      schemaBtn.setAttribute("aria-expanded", willOpen ? "true" : "false");
+    });
+
+    document.addEventListener("click", (e) => {
+      if (!schemaWrap.contains(e.target)) closeSchemaMenu();
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeSchemaMenu();
+    });
+
+    schemaMenu.querySelectorAll(".schema-item").forEach((item) => {
+      item.addEventListener("click", async () => {
+        if (!currentReport) return;
+        const kind = item.dataset.schema;
+        let text = "";
+        let label = "";
+        if (kind === "sql") { text = buildSqlSchema(); label = "SQL CREATE TABLE"; }
+        else if (kind === "ts") { text = buildTsSchema(); label = "TypeScript interface"; }
+        else if (kind === "jsonschema") { text = buildJsonSchema(); label = "JSON Schema"; }
+        else { text = JSON.stringify(currentReport, null, 2); label = "JSON report"; }
+        closeSchemaMenu();
+        try {
+          await navigator.clipboard.writeText(text);
+          showToast(`Copied ${label}`);
+        } catch {
+          showErr("Clipboard access blocked by browser.");
+        }
+      });
+    });
+
+    initWorker()
+      .then((res) => {
+        workerReady = true;
+        if (res.meta && res.meta.rawBytes === res.rawBytes) {
+          wasmMeta.textContent = `${fmtBytes(res.meta.gzipBytes)} gz`;
+          wasmMeta.title = `${fmtBytes(res.meta.rawBytes)} raw WebAssembly`;
+        } else {
+          wasmMeta.textContent = `${fmtBytes(res.rawBytes)}`;
+        }
         runAnalyze(SAMPLE.name, encoder.encode(SAMPLE.text), true);
       })
       .catch((err) => {
